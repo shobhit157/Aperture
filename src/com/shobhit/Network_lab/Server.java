@@ -23,6 +23,10 @@ public class Server {
 
         // Mesh v2 S3: transfer state lives in Redis, shared by all pods.
         TransferStore transferStore = new TransferStore(redisHost, redisPort);
+        
+
+        // D1: the dashboard's events feed (shared by all pods through Redis).
+        DashboardEvents dashboardEvents = new DashboardEvents(redisHost, redisPort);
 
         // Mesh v2 S4: the mesh page reads transfer state from Redis.
         MeshEventServer meshEventServer = new MeshEventServer(5001, transferStore, redisHost, redisPort);
@@ -48,6 +52,7 @@ public class Server {
         eventBus.subscribe(new ConsoleLoggerSubscriber());
         eventBus.subscribe(new MetricsSubscriber(metrics, prometheusServer));
         eventBus.subscribe(new FileStorageSubscriber());
+        eventBus.subscribe(new DashboardSubscriber(dashboardEvents));
 
         final PrometheusMetricsServer finalPrometheusServer = prometheusServer;
         ExecutorService clientPool = Executors.newCachedThreadPool();
