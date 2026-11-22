@@ -85,6 +85,27 @@ public class TransferTracker {
         scheduler.scheduleAtFixedRate(this::sweepSilent,
                 START_GRACE_MS, SWEEP_EVERY_MS, TimeUnit.MILLISECONDS);
     }
+    
+    /**
+     * D1: the sender asked (FILE_REQUEST). Keeps name + size for the
+     * dashboard until the receiver accepts. Size that isn't a number = 0.
+     */
+    public void offered(String id, String name, String size) {
+        if (!validId(id)) return;
+        long bytes;
+        try {
+            bytes = Math.max(0, Long.parseLong(size == null ? "0" : size.trim()));
+        } catch (NumberFormatException e) {
+            bytes = 0;
+        }
+        String n = name == null ? "" : name;
+        if (n.length() > 200) n = n.substring(0, 200);
+        try {
+            store.offer(id, n, bytes);
+        } catch (Exception e) {
+            System.out.println("[TRANSFER] offer failed id=" + id + ": " + e.getMessage());
+        }
+    }
 
     /** The receiver accepted: from = sender, to = receiver. */
     public void started(String id, String from, String to) {
