@@ -36,6 +36,8 @@ import java.util.concurrent.TimeUnit;
  *  - metrics:   counted only when THIS pod's call made the transfer
  *               done/failed (the Lua script decides), so exactly once
  *               no matter how many pods there are.
+ *  - dashboard: D1, one event per change for the dashboard's feed
+ *               (only from the pod whose call made the change).
  */
 public class TransferTracker {
 
@@ -63,9 +65,13 @@ public class TransferTracker {
 
     private static final int MAX_ID_LENGTH = 64;
 
+    // D1: a done transfer this big (bytes) is "important" on the dashboard.
+    private static final long BIG_BYTES = envLong("DASHBOARD_BIG_BYTES", 1_000_000_000L);
+
     private final TransferStore store;
     private final RedisClientRegistry registry;
     private final PrometheusMetricsServer prometheus; // may be null
+    private final DashboardEvents events;              // D1, may be null
     private final ScheduledExecutorService scheduler =
             Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "transfer-tracker");
@@ -75,9 +81,16 @@ public class TransferTracker {
 
     public TransferTracker(TransferStore store, RedisClientRegistry registry,
                            PrometheusMetricsServer prometheus) {
+        this(store, registry, prometheus, null);
+    }
+
+    /** D1: same, plus the dashboard's events feed. */
+    public TransferTracker(TransferStore store, RedisClientRegistry registry,
+                           PrometheusMetricsServer prometheus, DashboardEvents events) {
         this.store = store;
         this.registry = registry;
         this.prometheus = prometheus;
+        this.events = events;
     }
 
     public void startSweeper() {
@@ -85,7 +98,7 @@ public class TransferTracker {
         scheduler.scheduleAtFixedRate(this::sweepSilent,
                 START_GRACE_MS, SWEEP_EVERY_MS, TimeUnit.MILLISECONDS);
     }
-    
+
     /**
      * D1: the sender asked (FILE_REQUEST). Keeps name + size for the
      * dashboard until the receiver accepts. Size that isn't a number = 0.
@@ -111,7 +124,9 @@ public class TransferTracker {
     public void started(String id, String from, String to) {
         if (!validId(id)) return;
         try {
-            store.start(id, from, to);
+            if (store.start(id, from, to)) {
+                dash(DashboardEvents.ROUTINE, "started", id, "started");
+            }
         } catch (Exception e) {
             System.out.println("[TRANSFER] start failed id=" + id + ": " + e.getMessage());
         }
@@ -178,6 +193,7 @@ public class TransferTracker {
                 if (r == TransferStore.Result.FAILED) {
                     if (prometheus != null) prometheus.recordTransferFailed();
                     System.out.println("[TRANSFER] failed id=" + id + " (sweeper)");
+                    dashFailed(id);
                 }
             }
         } catch (Exception e) {
@@ -192,19 +208,106 @@ public class TransferTracker {
             if (r == TransferStore.Result.DONE) {
                 if (prometheus != null) prometheus.recordTransferPath(path);
                 System.out.println("[TRANSFER] done id=" + id + " path=" + path);
+                dashDone(id);
             } else if (r == TransferStore.Result.FAILED) {
                 if (prometheus != null) prometheus.recordTransferFailed();
                 System.out.println("[TRANSFER] failed id=" + id + " reason=" + reason);
+                dashFailed(id);
             } else if (r == TransferStore.Result.CHANGED && state.equals("waiting")) {
                 System.out.println("[TRANSFER] waiting id=" + id + " for " + waitSecs + "s"
                         + (reason == null || reason.isEmpty() ? "" : " (" + reason + ")"));
+                dash(DashboardEvents.IMPORTANT, "waiting", id,
+                        "waiting for sender (" + Math.max(1, waitSecs / 60) + " min)");
             } else if (r == TransferStore.Result.CHANGED && state.equals("receiver_left")) {
                 System.out.println("[TRANSFER] waiting for receiver id=" + id
                         + " (until created + " + waitSecs + "s) " + reason);
+                dash(DashboardEvents.IMPORTANT, "waiting", id, "receiver left, waiting for receiver");
+            } else if (r == TransferStore.Result.CHANGED && state.equals("retrying")) {
+                dash(DashboardEvents.ROUTINE, "retrying", id, "retrying " + nz(reason));
+            } else if (r == TransferStore.Result.RESUMED) {
+                Map<String, String> t = store.get(id);
+                dash(DashboardEvents.IMPORTANT, "resumed", id,
+                        "resumed at " + nz(t.get("pct")) + "%");
             }
         } catch (Exception e) {
             System.out.println("[TRANSFER] apply failed id=" + id + " state=" + state + ": " + e.getMessage());
         }
+    }
+
+    // ---------------- D1: dashboard events ----------------
+
+    /** One transfer event; the record gives the names (it is kept 30 s after done/failed). */
+    private void dash(String level, String state, String id, String what) {
+        if (events == null) return;
+        try {
+            Map<String, String> t = store.get(id);
+            String from = nz(t.get("from"));
+            String to = nz(t.get("to"));
+            events.transfer(level, state, id, from, to,
+                    from + " → " + to + " " + shortId(id) + " " + what);
+        } catch (Exception e) {
+            System.out.println("[DASHBOARD] transfer event failed id=" + id + ": " + e.getMessage());
+        }
+    }
+
+    /** Done: important if big (>= BIG_BYTES) or it survived a pause. */
+    private void dashDone(String id) {
+        if (events == null) return;
+        try {
+            Map<String, String> t = store.get(id);
+            long size = num(t.get("size"));
+            long pauses = num(t.get("pauses"));
+            long ms = num(t.get("updated_at")) - num(t.get("created_at"));
+            List<String> parts = new ArrayList<>();
+            if (size > 0) parts.add(bytes(size));
+            if (!nz(t.get("path")).isEmpty()) parts.add(t.get("path"));
+            if (ms > 0) parts.add(duration(ms));
+            if (pauses > 0) parts.add("paused " + pauses + "×");
+            String level = (size >= BIG_BYTES || pauses > 0)
+                    ? DashboardEvents.IMPORTANT : DashboardEvents.ROUTINE;
+            dash(level, "done", id, "done" + (parts.isEmpty() ? "" : " (" + String.join(", ", parts) + ")"));
+        } catch (Exception e) {
+            System.out.println("[DASHBOARD] done event failed id=" + id + ": " + e.getMessage());
+        }
+    }
+
+    /** Failed: always important; the reason comes from the record. */
+    private void dashFailed(String id) {
+        if (events == null) return;
+        try {
+            String why = nz(store.get(id).get("reason"));
+            dash(DashboardEvents.IMPORTANT, "failed", id, "failed" + (why.isEmpty() ? "" : ": " + why));
+        } catch (Exception e) {
+            System.out.println("[DASHBOARD] failed event failed id=" + id + ": " + e.getMessage());
+        }
+    }
+
+    // First 6 characters, like the dashboard shows it.
+    private static String shortId(String id) {
+        return id.length() > 6 ? id.substring(0, 6) : id;
+    }
+
+    private static long num(String s) {
+        try {
+            return s == null || s.isEmpty() ? 0 : Long.parseLong(s.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // 1500000000 -> "1.5 GB", 300000000 -> "300 MB", 5000 -> "5 KB"
+    private static String bytes(long b) {
+        if (b >= 1_000_000_000L) return String.format("%.1f GB", b / 1e9);
+        if (b >= 1_000_000L) return (b / 1_000_000L) + " MB";
+        if (b >= 1_000L) return (b / 1_000L) + " KB";
+        return b + " B";
+    }
+
+    // 16000 -> "16 s", 125000 -> "2 min 5 s"
+    private static String duration(long ms) {
+        long s = Math.max(1, ms / 1000);
+        if (s < 60) return s + " s";
+        return (s / 60) + " min " + (s % 60) + " s";
     }
 
     /**

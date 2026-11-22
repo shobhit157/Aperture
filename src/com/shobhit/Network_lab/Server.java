@@ -23,7 +23,6 @@ public class Server {
 
         // Mesh v2 S3: transfer state lives in Redis, shared by all pods.
         TransferStore transferStore = new TransferStore(redisHost, redisPort);
-        
 
         // D1: the dashboard's events feed (shared by all pods through Redis).
         DashboardEvents dashboardEvents = new DashboardEvents(redisHost, redisPort);
@@ -44,7 +43,8 @@ public class Server {
         }
 
         // Mesh v2 S3: events -> Redis, peer left, backup check, metrics.
-        TransferTracker transferTracker = new TransferTracker(transferStore, registry, prometheusServer);
+        TransferTracker transferTracker = new TransferTracker(transferStore, registry, prometheusServer,
+                dashboardEvents);
         transferTracker.startSweeper();
 
         EventBus eventBus = new EventBus();
@@ -68,6 +68,7 @@ public class Server {
             }
             registry.close();
             transferTracker.stop();
+            dashboardEvents.close();
             clientPool.shutdown();
             try {
                 if (!clientPool.awaitTermination(10, TimeUnit.SECONDS)) {
