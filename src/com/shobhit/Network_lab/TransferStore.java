@@ -5,6 +5,7 @@ import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +48,7 @@ public class TransferStore {
     //   stats:done:resumed                       done after at least one pause
     //   stats:failed:<kind>                      failed per kind (expired / peer_left / other)
     //   stats:day:<date>:done|failed[:<kind>]    same for one day (kept 8 days)
+    //   stats:hour:<date>:<HH>:done|failed       per hour, for "Today by hour" (kept 8 days)
     //   transfers:history                        last 100 finished transfers (JSON)
     //   offer:<id>                               name + size from FILE_REQUEST until accepted
     public static final String HISTORY_KEY = "transfers:history";
@@ -73,9 +75,10 @@ public class TransferStore {
     // D1: runs inside APPLY / SILENT_FAIL at the moment a transfer becomes
     // done or failed. Those scripts do that only once per transfer, so every
     // counter here goes up exactly once, even with several pods.
-    // finish(key, result, day, now): result = 'done' | 'failed', day = "2026-10-24"
+    // finish(key, result, day, hour, now): result = 'done' | 'failed',
+    // day = "2026-10-24", hour = "15"
     private static final String FINISH_FN =
-            "local function finish(key, result, day, now) " +
+            "local function finish(key, result, day, hour, now) " +
             "  local t = redis.call('HMGET', key, 'id', 'from', 'to', 'path', 'reason', " +
             "    'name', 'size', 'created_at', 'pauses') " +
             "  local pauses = tonumber(t[9]) or 0 " +
@@ -94,6 +97,9 @@ public class TransferStore {
             "  redis.call('INCR', 'stats:' .. result) " +
             "  redis.call('INCR', dayKey .. result) " +
             "  redis.call('EXPIRE', dayKey .. result, " + DAY_TTL_SECONDS + ") " +
+            "  local hourKey = 'stats:hour:' .. day .. ':' .. hour .. ':' .. result " +
+            "  redis.call('INCR', hourKey) " +
+            "  redis.call('EXPIRE', hourKey, " + DAY_TTL_SECONDS + ") " +
             "  if result == 'done' and t[4] and t[4] ~= '' then " +
             "    redis.call('INCR', 'stats:done:' .. t[4]) " +
             "  end " +
@@ -140,7 +146,7 @@ public class TransferStore {
     // ARGV: 1 id, 2 event (path|progress|retrying|waiting|receiver_left|done|failed),
     //       3 path, 4 pct, 5 reason (for retrying: "n/3"), 6 finishedTtl, 7 channel,
     //       8 user ('' = server itself), 9 waitSecs ('waiting': seconds from now;
-    //       'receiver_left': the TTL, counted from created_at), 10 day (D1)
+    //       'receiver_left': the TTL, counted from created_at), 10 day, 11 hour (D1)
     // Returns 0 ignored, 1 changed, 2 became done, 3 became failed.
     private static final String APPLY_SCRIPT =
             NOW_MS + FINISH_FN +
@@ -215,7 +221,7 @@ public class TransferStore {
             "if ev == 'done' or ev == 'failed' then " +
             "  redis.call('ZREM', KEYS[2], ARGV[1]) " +
             "  redis.call('EXPIRE', KEYS[1], ARGV[6]) " +
-            "  finish(KEYS[1], ev, ARGV[10], now) " +
+            "  finish(KEYS[1], ev, ARGV[10], ARGV[11], now) " +
             "else " +
             "  redis.call('ZADD', KEYS[2], now, ARGV[1]) " +
             "end " +
@@ -230,7 +236,7 @@ public class TransferStore {
     // KEYS[1]=transfer:<id>  KEYS[2]=transfers:active
     // ARGV: 1 id, 2 silentMs, 3 waitMarginMs, 4 reason (silent),
     //       5 reason (waited too long for the sender), 6 finishedTtl, 7 channel,
-    //       8 reason (waited too long for the receiver, B3c), 9 day (D1)
+    //       8 reason (waited too long for the receiver, B3c), 9 day, 10 hour (D1)
     // Returns 3 if this call failed it, else 0.
     private static final String SILENT_FAIL_SCRIPT =
             NOW_MS + FINISH_FN +
@@ -256,7 +262,7 @@ public class TransferStore {
             "redis.call('HDEL', KEYS[1], 'wait_until', 'wait_reason', 'wait_for', 'retry') " +
             "redis.call('ZREM', KEYS[2], ARGV[1]) " +
             "redis.call('EXPIRE', KEYS[1], ARGV[6]) " +
-            "finish(KEYS[1], 'failed', ARGV[9], now) " +
+            "finish(KEYS[1], 'failed', ARGV[9], ARGV[10], now) " +
             "redis.call('PUBLISH', ARGV[7], ARGV[1]) " +
             "return 3";
 
@@ -278,6 +284,11 @@ public class TransferStore {
     // D1: today's date in DAY_ZONE, e.g. "2026-10-24".
     public static String today() {
         return LocalDate.now(DAY_ZONE).toString();
+    }
+
+    // D1: the current hour in DAY_ZONE, "00".."23".
+    public static String hourNow() {
+        return String.format("%02d", LocalTime.now(DAY_ZONE).getHour());
     }
 
     /**
@@ -319,7 +330,7 @@ public class TransferStore {
                     List.of(key(id), ACTIVE_KEY),
                     List.of(id, nz(event), nz(path), nz(pct), nz(reason),
                             String.valueOf(FINISHED_TTL_SECONDS), CHANGED_CHANNEL, nz(user),
-                            String.valueOf(waitSecs), today()));
+                            String.valueOf(waitSecs), today(), hourNow()));
             return toResult(r);
         }
     }
@@ -338,7 +349,7 @@ public class TransferStore {
                     List.of(id, String.valueOf(silentMs), String.valueOf(waitMarginMs),
                             nz(silentReason), nz(waitedSenderReason),
                             String.valueOf(FINISHED_TTL_SECONDS), CHANGED_CHANNEL,
-                            nz(waitedReceiverReason), today()));
+                            nz(waitedReceiverReason), today(), hourNow()));
             return toResult(r);
         }
     }
