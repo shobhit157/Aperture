@@ -109,6 +109,96 @@ public class DashboardData {
     }
 
     // ---------------- building peers (3b) ----------------
+    
+    
+
+    /** The peers JSON for the page. Never throws: on a Redis error, null. */
+    public String peersJson() {
+        try {
+            Snapshot s = read();
+            return buildPeers(s.online, s.clients, s.active, PEER_LIST_MAX);
+        } catch (Exception e) {
+            System.out.println("[DASHBOARD] peers failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * {"total":N,"admins":a,"bots":b,"users":u,"offline_waited":k,
+     *  "list":[{"name","kind","state","pod","waiting"}...],"more":m}
+     *
+     * state: online | waiting (online, a transfer of theirs is retrying or
+     *        waiting) | offline_waited (not online, a transfer waits for them)
+     * Peers that need a look come first, then admins, then the rest by name.
+     */
+    public static String buildPeers(List<String> online, Map<String, Map<String, String>> clients,
+                                    List<Map<String, String>> active, int max) {
+        java.util.Set<String> onlineSet = new java.util.HashSet<>(online);
+        Map<String, Integer> paused = new HashMap<>();       // online peers with a paused transfer
+        Map<String, Integer> waitedFor = new HashMap<>();    // offline peers someone waits for
+
+        for (Map<String, String> t : active) {
+            String state = nz(t.get("state"));
+            String from = nz(t.get("from"));
+            String to = nz(t.get("to"));
+            if (state.equals("waiting")) {
+                String who = "receiver".equals(t.get("wait_for")) ? to : from;
+                if (!who.isEmpty() && !onlineSet.contains(who)) waitedFor.merge(who, 1, Integer::sum);
+            }
+            if (state.equals("waiting") || state.equals("retrying")) {
+                if (onlineSet.contains(from)) paused.merge(from, 1, Integer::sum);
+                if (onlineSet.contains(to)) paused.merge(to, 1, Integer::sum);
+            }
+        }
+
+        List<String[]> rows = new ArrayList<>(); // name, kind, state, pod, waiting
+        int admins = 0, bots = 0, users = 0;
+        for (String u : online) {
+            String kind = kindOf(u);
+            if (kind.equals("admin")) admins++;
+            else if (kind.equals("bot")) bots++;
+            else users++;
+            Map<String, String> c = clients.get(u);
+            String pod = c == null ? "" : nz(c.get("instanceId"));
+            int n = paused.getOrDefault(u, 0);
+            rows.add(new String[]{u, kind, n > 0 ? "waiting" : "online", pod, String.valueOf(n)});
+        }
+        for (Map.Entry<String, Integer> e : waitedFor.entrySet()) {
+            rows.add(new String[]{e.getKey(), kindOf(e.getKey()), "offline_waited", "",
+                    String.valueOf(e.getValue())});
+        }
+
+        rows.sort((a, b) -> {
+            int ra = rank(a[2], a[1]);
+            int rb = rank(b[2], b[1]);
+            return ra != rb ? Integer.compare(ra, rb) : a[0].compareTo(b[0]);
+        });
+
+        StringBuilder list = new StringBuilder();
+        int shown = Math.min(max, rows.size());
+        for (int i = 0; i < shown; i++) {
+            String[] r = rows.get(i);
+            if (i > 0) list.append(',');
+            list.append("{\"name\":").append(str(r[0]))
+                .append(",\"kind\":").append(str(r[1]))
+                .append(",\"state\":").append(str(r[2]))
+                .append(",\"pod\":").append(str(r[3]))
+                .append(",\"waiting\":").append(r[4]).append('}');
+        }
+        return "{\"total\":" + online.size()
+                + ",\"admins\":" + admins + ",\"bots\":" + bots + ",\"users\":" + users
+                + ",\"offline_waited\":" + waitedFor.size()
+                + ",\"list\":[" + list + "]"
+                + ",\"more\":" + (rows.size() - shown) + "}";
+    }
+
+    // Order: needs a look first, then admins, then everyone else.
+    private static int rank(String state, String kind) {
+        if (state.equals("offline_waited")) return 0;
+        if (state.equals("waiting")) return 1;
+        if (kind.equals("admin")) return 2;
+        return 3;
+    }
 
     // ---------------- building stats (3c) ----------------
 
