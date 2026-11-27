@@ -201,6 +201,85 @@ public class DashboardData {
     }
 
     // ---------------- building stats (3c) ----------------
+    
+
+    /** The stats JSON for the page. Never throws: on a Redis error, null. */
+    public String statsJson() {
+        try {
+            Snapshot s = read();
+            return buildStats(s.online, s.active, s.counters, s.history, s.date);
+        } catch (Exception e) {
+            System.out.println("[DASHBOARD] stats failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * {"online":{"total","admins","bots","users"},
+     *  "active":{"total","moving","retrying","waiting"},
+     *  "today":{"date","done","failed","expired","peer_left","other","resumed"},
+     *  "all_time":{"done","failed"},
+     *  "direct":{"window":"last 100","done","direct","relay","pct"},
+     *  "hours":{"done":[24],"failed":[24]},
+     *  "resumed_bytes":null,"pods":null}
+     */
+    public static String buildStats(List<String> online, List<Map<String, String>> active,
+                                    Map<String, String> counters, List<String> history, String date) {
+        int admins = 0, bots = 0, users = 0;
+        for (String u : online) {
+            String k = kindOf(u);
+            if (k.equals("admin")) admins++;
+            else if (k.equals("bot")) bots++;
+            else users++;
+        }
+
+        int moving = 0, retrying = 0, waiting = 0;
+        for (Map<String, String> t : active) {
+            String st = nz(t.get("state"));
+            if (st.equals("retrying")) retrying++;
+            else if (st.equals("waiting")) waiting++;
+            else if (st.equals("started") || st.equals("moving")) moving++;
+        }
+
+        // Direct rate over the done transfers still in the history (last 100 finished).
+        int done = 0, direct = 0, relay = 0;
+        for (String h : history) {
+            if (!"done".equals(field(h, "result"))) continue;
+            done++;
+            String path = field(h, "path");
+            if ("direct".equals(path)) direct++;
+            else if ("relay".equals(path)) relay++;
+        }
+        String pct = (direct + relay) == 0 ? "null"
+                : String.valueOf(Math.round(100.0 * direct / (direct + relay)));
+
+        String day = "stats:day:" + date + ":";
+        StringBuilder hd = new StringBuilder(), hf = new StringBuilder();
+        for (int h = 0; h < 24; h++) {
+            String hh = String.format("%02d", h);
+            if (h > 0) { hd.append(','); hf.append(','); }
+            hd.append(num(counters.get("stats:hour:" + date + ":" + hh + ":done")));
+            hf.append(num(counters.get("stats:hour:" + date + ":" + hh + ":failed")));
+        }
+
+        return "{\"online\":{\"total\":" + online.size() + ",\"admins\":" + admins
+                + ",\"bots\":" + bots + ",\"users\":" + users + "}"
+                + ",\"active\":{\"total\":" + active.size() + ",\"moving\":" + moving
+                + ",\"retrying\":" + retrying + ",\"waiting\":" + waiting + "}"
+                + ",\"today\":{\"date\":" + str(date)
+                + ",\"done\":" + num(counters.get(day + "done"))
+                + ",\"failed\":" + num(counters.get(day + "failed"))
+                + ",\"expired\":" + num(counters.get(day + "failed:expired"))
+                + ",\"peer_left\":" + num(counters.get(day + "failed:peer_left"))
+                + ",\"other\":" + num(counters.get(day + "failed:other"))
+                + ",\"resumed\":" + num(counters.get(day + "done:resumed")) + "}"
+                + ",\"all_time\":{\"done\":" + num(counters.get("stats:done"))
+                + ",\"failed\":" + num(counters.get("stats:failed")) + "}"
+                + ",\"direct\":{\"window\":\"last 100\",\"done\":" + done
+                + ",\"direct\":" + direct + ",\"relay\":" + relay + ",\"pct\":" + pct + "}"
+                + ",\"hours\":{\"done\":[" + hd + "],\"failed\":[" + hf + "]}"
+                + ",\"resumed_bytes\":null,\"pods\":null}";
+    }
 
     // Every counter key one refresh reads (today's day + hour counters, all-time).
     static List<String> counterKeys(String date) {
