@@ -134,6 +134,8 @@ public class MeshEventServer extends WebSocketServer {
         System.out.println("[MeshEventServer] Listening for dashboard connections on port " + getPort());
         scheduler.scheduleAtFixedRate(this::flushDirty, FLUSH_EVERY_MS, FLUSH_EVERY_MS, TimeUnit.MILLISECONDS);
         scheduler.scheduleAtFixedRate(this::resync, RESYNC_EVERY_MS, RESYNC_EVERY_MS, TimeUnit.MILLISECONDS);
+        scheduler.scheduleAtFixedRate(this::dashboardTick, DASHBOARD_EVERY_MS, DASHBOARD_EVERY_MS,
+                TimeUnit.MILLISECONDS);
 
         Thread sub = new Thread(this::subscribeLoop, "mesh-subscriber");
         sub.setDaemon(true);
@@ -203,6 +205,21 @@ public class MeshEventServer extends WebSocketServer {
             send(buildSnapshotJson());
         } catch (Exception e) {
             System.out.println("[MeshEventServer] resync failed: " + e.getMessage());
+        }
+    }
+    
+    // D1: every DASHBOARD_EVERY_MS, peers + stats + finished from one Redis
+    // read, sent only when a page is open on this pod.
+    private void dashboardTick() {
+        try {
+            if (dashboardData == null || connections.isEmpty()) return;
+            String[] r = dashboardData.refresh();
+            if (r == null) return; // Redis hiccup: the page keeps the last numbers
+            send("{\"type\":\"peers\",\"peers\":" + r[0] + "}");
+            send("{\"type\":\"stats\",\"stats\":" + r[1] + "}");
+            send("{\"type\":\"finished\",\"finished\":" + r[2] + "}");
+        } catch (Exception e) {
+            System.out.println("[MeshEventServer] dashboard tick failed: " + e.getMessage());
         }
     }
 
