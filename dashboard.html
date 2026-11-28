@@ -452,7 +452,41 @@ function renderMesh() {
 }
 
 // ---------------- 6e: transfers ----------------
-function renderTransfers() {}
+function renderTransfers() {
+  const now = Date.now();
+  // Needs attention: active transfers that are retrying or waiting, then recent failures.
+  const rows = [];
+  let moving = 0;
+  for (const t of S.transfers.values()) {
+    if (t.finishedAt) continue;
+    if (t.state === 'retrying' || t.state === 'waiting') {
+      const s = lineStyle(t, now);
+      rows.push({ what: shortId(t.id) + ' · ' + shortName(t.from) + ' → ' + shortName(t.to) + ' · ' + t.pct + '%',
+        tag: s.lbl, cls: t.state === 'retrying' ? 'c-retrying' : 'c-waiting' });
+    } else moving++;
+  }
+  for (const f of S.finished) {
+    if (f.result !== 'failed' || now - f.finished_at > 15 * 60000) continue;
+    rows.push({ what: shortId(f.id) + ' · ' + shortName(f.from) + ' → ' + shortName(f.to) +
+      (f.size ? ' · ' + fmtBytes(f.size) : ''), tag: f.kind === 'peer_left' ? 'peer left' : (f.kind || 'failed'), cls: 'c-failed' });
+  }
+  const tr = (r) => '<div class="tr"><span class="what" title="' + esc(r.what) + '">' + esc(r.what) +
+    '</span><span class="pill ' + r.cls + '">' + esc(r.tag) + '</span></div>';
+  $('attention').innerHTML = rows.length
+    ? rows.slice(0, SHOW_ATTENTION).map(tr).join('') +
+      (rows.length > SHOW_ATTENTION ? '<div class="more">+ ' + (rows.length - SHOW_ATTENTION) + ' more</div>' : '')
+    : '<div class="empty">nothing needs attention</div>';
+  $('trHint').textContent = moving + ' moving (see mesh)';
+
+  // Notable finished: big or survived a drop.
+  const notable = S.finished.filter(f => f.result === 'done' && (f.size >= BIG_BYTES || f.pauses > 0));
+  $('notable').innerHTML = notable.length
+    ? notable.slice(0, SHOW_NOTABLE).map(f => tr({
+        what: (f.name ? f.name + ' · ' : '') + shortName(f.from) + ' → ' + shortName(f.to) +
+          (f.size ? ' · ' + fmtBytes(f.size) : '') + (f.path ? ' · ' + f.path : '') + ' · ' + fmtDur(f.duration_ms),
+        tag: f.pauses > 0 ? 'resumed · paused ' + f.pauses + '×' : 'done', cls: f.pauses > 0 ? 'c-waiting' : 'c-done' })).join('')
+    : '<div class="empty">none in the last ' + S.finished.length + ' finished</div>';
+}
 
 // ---------------- 6f: recent events ----------------
 function renderEvents() {}
