@@ -510,8 +510,29 @@ $('fImp').onclick = () => setFilter('imp');
 $('fAll').onclick = () => setFilter('all');
 
 // ---------------- 6g: chat + today by hour ----------------
-function renderChat() {}
-function renderHours() {}
+function renderChat() {
+  const box = $('chat');
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.innerHTML = S.chat.length
+    ? S.chat.map(e => '<div><span class="t">' + esc(fmtTime(e.ts).slice(0, 5)) + '</span>' +
+        (e.kind === 'chat'
+          ? '<span class="who">' + esc(shortName(e.from)) + '</span> ' + esc(e.text)
+          : '<span class="sys">' + esc(shortText(e.text)) + '</span>') + '</div>').join('')
+    : '<div class="empty">no messages since this page opened</div>';
+  if (atBottom) box.scrollTop = box.scrollHeight; // follow new lines unless you scrolled up
+}
+function renderHours() {
+  const h = S.stats && S.stats.hours, td = S.stats && S.stats.today;
+  if (!h) { $('hours').innerHTML = ''; $('hlab').innerHTML = ''; $('hoursHint').textContent = ''; return; }
+  const max = Math.max(1, ...h.done.map((d, i) => d + h.failed[i]));
+  const nowHour = new Date().getHours();
+  $('hours').innerHTML = h.done.map((d, i) =>
+    '<div class="hcol" title="' + String(i).padStart(2, '0') + ':00 · ' + d + ' done, ' + h.failed[i] + ' failed">' +
+    '<i style="height:' + (d / max * 100) + '%;background:var(--done);opacity:' + (i === nowHour ? 1 : .6) + '"></i>' +
+    '<i style="height:' + (h.failed[i] / max * 100) + '%;background:var(--failed)"></i></div>').join('');
+  $('hlab').innerHTML = h.done.map((_, i) => '<span>' + (i % 3 === 0 ? String(i).padStart(2, '0') : '') + '</span>').join('');
+  $('hoursHint').textContent = td ? td.date + ' · ' + fmtNum(td.done) + ' done · ' + fmtNum(td.failed) + ' failed' : '';
+}
 
 // ---------------- start ----------------
 renderAll();
