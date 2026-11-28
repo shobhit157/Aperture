@@ -489,7 +489,25 @@ function renderTransfers() {
 }
 
 // ---------------- 6f: recent events ----------------
-function renderEvents() {}
+const EVENT_CLASS = { done: 'c-done', failed: 'c-failed', waiting: 'c-waiting', resumed: 'c-waiting', retrying: 'c-retrying' };
+function renderEvents() {
+  const list = S.filter === 'imp' ? S.eventsImp : S.eventsAll;
+  $('events').innerHTML = list.length
+    ? list.slice(0, SHOW_EVENTS).map(e => {
+        const cls = e.kind === 'transfer' ? (EVENT_CLASS[e.state] || '') : 'c-direct';
+        return '<div><span class="t">' + esc(fmtTime(e.ts)) + '</span><span class="' + cls + '">' + esc(shortText(e.text)) + '</span></div>';
+      }).join('')
+    : '<div class="empty">' + (S.filter === 'imp' ? 'no important events yet' : 'no events yet') + '</div>';
+  $('evMore').textContent = list.length > SHOW_EVENTS ? 'showing ' + SHOW_EVENTS + ' of ' + list.length + ' kept' : '';
+}
+function setFilter(f) {
+  S.filter = f;
+  $('fImp').classList.toggle('on', f === 'imp');
+  $('fAll').classList.toggle('on', f === 'all');
+  renderEvents();
+}
+$('fImp').onclick = () => setFilter('imp');
+$('fAll').onclick = () => setFilter('all');
 
 // ---------------- 6g: chat + today by hour ----------------
 function renderChat() {}
