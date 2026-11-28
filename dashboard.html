@@ -331,7 +331,28 @@ function renderKpis() {
 }
 
 // ---------------- 6c: peers ----------------
-function renderPeers() {}
+const PEER_PILL = {
+  online: ['online', 'c-online'],
+  waiting: ['waiting', 'c-waiting'],
+  offline_waited: ['offline · others waiting', 'c-muted'],
+};
+function renderPeers() {
+  const p = S.peers;
+  if (!p) { $('peers').innerHTML = '<div class="empty">waiting for data…</div>'; $('peersHint').textContent = ''; return; }
+  $('peersHint').textContent = fmtNum(p.total) + ' online' +
+    (p.offline_waited ? ' · ' + p.offline_waited + ' waited for' : '');
+  if (!p.list.length) { $('peers').innerHTML = '<div class="empty">nobody online</div>'; return; }
+  $('peers').innerHTML = p.list.map(x => {
+    // Unknown states (e.g. B4's logged_out) show as plain grey text.
+    const [label, cls] = PEER_PILL[x.state] || [x.state, 'c-muted'];
+    const extra = x.waiting > 1 ? ' (' + x.waiting + ')' : '';
+    return '<div class="peer' + (x.state === 'offline_waited' ? ' off' : '') + '" title="' +
+      esc(x.name + (x.pod ? ' · server ' + x.pod : '')) + '">' +
+      '<span class="name">' + esc(shortName(x.name)) + '</span>' +
+      (x.kind !== 'user' ? '<span class="kind">' + esc(x.kind) + '</span>' : '') +
+      '<span class="pill ' + cls + '">' + esc(label + extra) + '</span></div>';
+  }).join('') + (p.more ? '<div class="more">+ ' + fmtNum(p.more) + ' more</div>' : '');
+}
 
 // ---------------- 6d: live mesh ----------------
 function renderMesh() {}
