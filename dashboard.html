@@ -79,7 +79,7 @@
   .seg button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
   .seg button:last-child { border-radius: 0 8px 8px 0; }
   .seg button.on { background: var(--direct); border-color: var(--direct); color: #fff; }
-  #events { font: 12.5px/1.8 var(--mono); }
+  #events { font: 12.5px/1.8 var(--mono); max-height: 360px; overflow-y: auto; padding-right: 6px; }
   #events .t, #chat .t { color: var(--faint); margin-right: 8px; }
   #events div { overflow-wrap: anywhere; }
 
@@ -179,7 +179,7 @@
 const WS_PORT = new URLSearchParams(location.search).get('ws') || '30001';
 const KEEP_FINISHED_MS = 10000;   // done/failed lines stay on the mesh this long
 const BIG_BYTES = 1e9;            // "notable" finished transfer (same as the server)
-const MAX_EVENTS = 100, MAX_CHAT = 100, SHOW_EVENTS = 30, SHOW_ATTENTION = 8, SHOW_NOTABLE = 8;
+const MAX_EVENTS = 100, MAX_CHAT = 100, SHOW_EVENTS = 100, SHOW_ATTENTION = 8, SHOW_NOTABLE = 8;
 
 // One place for everything the page knows.
 const S = {
