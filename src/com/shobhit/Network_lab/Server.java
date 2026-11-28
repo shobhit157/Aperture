@@ -27,8 +27,13 @@ public class Server {
         // D1: the dashboard's events feed (shared by all pods through Redis).
         DashboardEvents dashboardEvents = new DashboardEvents(redisHost, redisPort);
 
+        // D1: peers and numbers for the dashboard page (read-only).
+        DashboardData dashboardData = new DashboardData(redisHost, redisPort, registry);
+
         // Mesh v2 S4: the mesh page reads transfer state from Redis.
-        MeshEventServer meshEventServer = new MeshEventServer(5001, transferStore, redisHost, redisPort);
+        // D1: the same WebSocket also feeds dashboard.html.
+        MeshEventServer meshEventServer = new MeshEventServer(5001, transferStore, redisHost, redisPort,
+                dashboardData, dashboardEvents);
         meshEventServer.start();
 
         MessageStore messageStore = new MessageStore();
@@ -69,6 +74,7 @@ public class Server {
             registry.close();
             transferTracker.stop();
             dashboardEvents.close();
+            dashboardData.close();
             clientPool.shutdown();
             try {
                 if (!clientPool.awaitTermination(10, TimeUnit.SECONDS)) {

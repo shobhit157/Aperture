@@ -33,6 +33,9 @@ public class DashboardData {
 
     // The peer list is capped; the counts always cover everyone.
     private static final int PEER_LIST_MAX = 100;
+    
+    // How many finished transfers the page gets (for "Notable finished").
+    private static final int FINISHED_MAX = 20;
 
     private final JedisPool pool;
     private final RedisClientRegistry registry;
@@ -106,6 +109,31 @@ public class DashboardData {
 
     public void close() {
         pool.close();
+    }
+    
+    /**
+     * D1 Part 4: everything the 2 s tick sends, from ONE read.
+     * [0] = peers JSON, [1] = stats JSON, [2] = JSON array of the last
+     * FINISHED_MAX finished transfers (newest first). null on a Redis error.
+     */
+    public String[] refresh() {
+        try {
+            Snapshot s = read();
+            StringBuilder finished = new StringBuilder("[");
+            int n = Math.min(FINISHED_MAX, s.history.size());
+            for (int i = 0; i < n; i++) {
+                if (i > 0) finished.append(',');
+                finished.append(s.history.get(i));
+            }
+            finished.append(']');
+            return new String[]{
+                    buildPeers(s.online, s.clients, s.active, PEER_LIST_MAX),
+                    buildStats(s.online, s.active, s.counters, s.history, s.date),
+                    finished.toString()};
+        } catch (Exception e) {
+            System.out.println("[DASHBOARD] refresh failed: " + e.getMessage());
+            return null;
+        }
     }
 
     // ---------------- building peers (3b) ----------------

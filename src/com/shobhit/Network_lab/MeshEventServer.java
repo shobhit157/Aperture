@@ -39,16 +39,33 @@ import java.util.concurrent.TimeUnit;
  * wait_left_ms = how long the receiver will still wait; 0 otherwise.
  * B3b: while state = retrying (peer-app's quick tries), retry = "n/3".
  * B3c: wait_for = "sender" | "receiver" (who is being waited for), "" otherwise.
+ *
+ * D1: the same WebSocket also feeds dashboard.html (mesh.html ignores these):
+ *  - Browser connects      -> after the snapshot, one "hello" with everything
+ *  - dashboard:feed        -> "event", as it happens (join, leave, chat, transfer)
+ *  - Every 2 s             -> "peers", "stats", "finished" (only while a page is open)
+ *
+ *   {"type":"hello","v":1,"features":["chat"],"peers":{...},"stats":{...},
+ *    "finished":[...],"events":{"important":[...],"all":[...]}}
+ *   {"type":"event","event":{...}}
+ *   {"type":"peers","peers":{...}}   {"type":"stats","stats":{...}}
+ *   {"type":"finished","finished":[...]}
  */
 public class MeshEventServer extends WebSocketServer {
 
     private static final long FLUSH_EVERY_MS = 250;
     private static final long RESYNC_EVERY_MS = 10_000;
     private static final long RESUBSCRIBE_DELAY_MS = 2_000;
+    // D1: how often the dashboard gets peers, stats and finished transfers.
+    private static final long DASHBOARD_EVERY_MS = 2_000;
+    // D1: how many stored events a page gets when it opens.
+    private static final int HELLO_EVENTS = 50;
 
     private final TransferStore store;
     private final String redisHost;
     private final int redisPort;
+    private final DashboardData dashboardData;     // D1, may be null
+    private final DashboardEvents dashboardEvents; // D1, may be null
 
     private final Set<WebSocket> connections = new CopyOnWriteArraySet<>();
     // Transfer ids that changed since the last flush.
@@ -63,10 +80,18 @@ public class MeshEventServer extends WebSocketServer {
     private volatile JedisPubSub subscription;
 
     public MeshEventServer(int port, TransferStore store, String redisHost, int redisPort) {
+        this(port, store, redisHost, redisPort, null, null);
+    }
+
+    /** D1: same, plus what the dashboard page needs. */
+    public MeshEventServer(int port, TransferStore store, String redisHost, int redisPort,
+                           DashboardData dashboardData, DashboardEvents dashboardEvents) {
         super(new InetSocketAddress(port));
         this.store = store;
         this.redisHost = redisHost;
         this.redisPort = redisPort;
+        this.dashboardData = dashboardData;
+        this.dashboardEvents = dashboardEvents;
     }
 
     // ---------------- WebSocket ----------------
