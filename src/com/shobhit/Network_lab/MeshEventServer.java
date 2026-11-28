@@ -104,6 +104,13 @@ public class MeshEventServer extends WebSocketServer {
         } catch (Exception e) {
             System.out.println("[MeshEventServer] snapshot failed: " + e.getMessage());
         }
+        // D1: everything else the dashboard needs, in one message.
+        try {
+            String hello = buildHelloJson();
+            if (hello != null) conn.send(hello);
+        } catch (Exception e) {
+            System.out.println("[MeshEventServer] hello failed: " + e.getMessage());
+        }
         System.out.println("[MeshEventServer] Dashboard client connected: " + conn.getRemoteSocketAddress());
     }
 
@@ -212,6 +219,29 @@ public class MeshEventServer extends WebSocketServer {
         }
         sb.append("]}");
         return sb.toString();
+    }
+    
+    // D1: sent once when a page opens. null when the dashboard parts aren't set.
+    private String buildHelloJson() {
+        if (dashboardData == null || dashboardEvents == null) return null;
+        String[] r = dashboardData.refresh();
+        return "{\"type\":\"hello\",\"v\":1,\"features\":[\"chat\"]"
+                + ",\"peers\":" + (r == null ? "null" : r[0])
+                + ",\"stats\":" + (r == null ? "null" : r[1])
+                + ",\"finished\":" + (r == null ? "[]" : r[2])
+                + ",\"events\":{\"important\":" + jsonArray(dashboardEvents.recent(true, HELLO_EVENTS))
+                + ",\"all\":" + jsonArray(dashboardEvents.recent(false, HELLO_EVENTS)) + "}}";
+    }
+
+    // ["{...}","{...}"] (each already JSON) -> [{...},{...}]
+    private static String jsonArray(List<String> items) {
+        if (items == null) return "[]";
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(items.get(i));
+        }
+        return sb.append(']').toString();
     }
 
     private static String transferJson(Map<String, String> t, long now) {
