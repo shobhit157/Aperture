@@ -355,7 +355,101 @@ function renderPeers() {
 }
 
 // ---------------- 6d: live mesh ----------------
-function renderMesh() {}
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+// How a transfer line looks: colour variable + dash pattern + label.
+function lineStyle(t, now) {
+  if (t.state === 'failed') return { c: 'var(--failed)', d: '', lbl: 'failed' };
+  if (t.state === 'done') return { c: 'var(--done)', d: '', lbl: 'done' };
+  if (t.state === 'waiting') {
+    const min = Math.max(1, Math.round((t.wait_left_ms - (now - t.seenAt)) / 60000));
+    return { c: 'var(--waiting)', d: '8 6', lbl: (t.wait_for === 'receiver' ? 'waiting for receiver' : 'waiting') + ' · ' + min + ' min' };
+  }
+  if (t.state === 'retrying') return { c: 'var(--retrying)', d: '2 5', lbl: 'retry ' + (t.retry || '') };
+  if (!t.path) return { c: 'var(--server)', d: '2 5', lbl: 'starting' };
+  if (t.path === 'relay') return { c: 'var(--relay)', d: '8 6', lbl: t.pct + '% relay' };
+  return { c: 'var(--direct)', d: '', lbl: t.pct + '%' };
+}
+function renderMesh() {
+  const svg = $('mesh'), now = Date.now();
+  for (const [id, t] of S.transfers) {
+    if (t.finishedAt && now - t.finishedAt > KEEP_FINISHED_MS) S.transfers.delete(id);
+  }
+  // Everyone in the peers list, plus anyone in a transfer who isn't (offline).
+  const info = new Map();
+  for (const x of (S.peers && S.peers.list) || []) info.set(x.name, x);
+  for (const t of S.transfers.values()) {
+    for (const n of [t.from, t.to]) if (n && !info.has(n)) info.set(n, { name: n, state: 'offline' });
+  }
+  const names = [...info.keys()].sort();
+  const cx = 500, cy = 280;
+  const r = names.length > 1 ? Math.min(230, 90 + names.length * 16) : 160;
+  const pos = new Map();
+  names.forEach((n, i) => {
+    const a = (2 * Math.PI * i) / Math.max(1, names.length) - Math.PI / 2;
+    pos.set(n, { x: cx + r * Math.cos(a), y: cy + r * 0.92 * Math.sin(a) });
+  });
+  const off = (x) => x.state === 'offline' || x.state === 'offline_waited';
+  const showLabels = names.length <= 30;
+
+  svg.replaceChildren();
+  // Signaling lines: server -> every online peer.
+  for (const n of names) {
+    if (off(info.get(n))) continue;
+    const p = pos.get(n);
+    svgEl('line', { x1: cx, y1: cy, x2: p.x, y2: p.y, stroke: 'var(--server)', 'stroke-width': 1,
+      'stroke-dasharray': '2 5', opacity: .55 }, svg);
+  }
+  // Transfer lines: curved, so two transfers between the same pair don't overlap.
+  const pairCount = new Map();
+  for (const t of S.transfers.values()) {
+    const a = pos.get(t.from), b = pos.get(t.to);
+    if (!a || !b) continue;
+    const key = [t.from, t.to].sort().join('|');
+    const k = pairCount.get(key) || 0; pairCount.set(key, k + 1);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+    // Bend with the distance, so a line between opposite peers curves around the server.
+    const bend = (len * 0.35 + k * 30) * (t.from < t.to ? 1 : -1);
+    const qx = mx - (dy / len) * bend, qy = my + (dx / len) * bend;
+    const s = lineStyle(t, now);
+    const fade = t.finishedAt ? Math.max(.15, 1 - (now - t.finishedAt) / KEEP_FINISHED_MS) : 1;
+    svgEl('path', { d: 'M' + a.x + ' ' + a.y + ' Q' + qx + ' ' + qy + ' ' + b.x + ' ' + b.y,
+      fill: 'none', stroke: s.c, 'stroke-width': 3, 'stroke-dasharray': s.d, opacity: fade }, svg);
+    const lx = (a.x + 2 * qx + b.x) / 4, ly = (a.y + 2 * qy + b.y) / 4;
+    const w = 12 + s.lbl.length * 7;
+    svgEl('rect', { x: lx - w / 2, y: ly - 11, width: w, height: 22, rx: 11, fill: 'var(--card)',
+      stroke: s.c, opacity: fade }, svg);
+    const tx = svgEl('text', { x: lx, y: ly + 4, 'text-anchor': 'middle', class: 'lbl', opacity: fade }, svg);
+    tx.textContent = s.lbl;
+  }
+  // Server in the middle.
+  svgEl('circle', { cx, cy, r: 30, fill: 'var(--soft)', stroke: 'var(--server)', 'stroke-width': 1.5 }, svg);
+  svgEl('text', { x: cx, y: cy + 4, 'text-anchor': 'middle', class: 'lbl' }, svg).textContent = 'server';
+  // Peers.
+  for (const n of names) {
+    const x = info.get(n), p = pos.get(n), isOff = off(x);
+    const col = isOff ? 'var(--faint)' : x.state === 'waiting' ? 'var(--waiting)' : 'var(--online)';
+    const c = svgEl('circle', { cx: p.x, cy: p.y, r: 16, fill: 'var(--card)', stroke: col, 'stroke-width': 2.5,
+      'stroke-dasharray': isOff ? '3 4' : '', opacity: isOff ? .6 : 1 }, svg);
+    svgEl('title', {}, c).textContent = n + (isOff ? ' (offline)' : '');
+    if (showLabels) {
+      const below = p.y > cy;
+      svgEl('text', { x: p.x, y: below ? p.y + 34 : p.y - 24, 'text-anchor': 'middle',
+        opacity: isOff ? .6 : 1 }, svg).textContent = shortName(n) + (isOff ? ' (off)' : '');
+    }
+  }
+  if (!names.length) {
+    svgEl('text', { x: cx, y: cy + 60, 'text-anchor': 'middle', class: 'lbl' }, svg).textContent = 'nobody online';
+  }
+  const more = S.peers && S.peers.more ? ' · showing ' + names.length + ' (list capped)' : '';
+  $('meshHint').textContent = S.transfers.size + ' transfer line' + (S.transfers.size === 1 ? '' : 's') + more;
+}
 
 // ---------------- 6e: transfers ----------------
 function renderTransfers() {}
