@@ -141,13 +141,21 @@ public class MeshEventServer extends WebSocketServer {
             try (Jedis jedis = new Jedis(redisHost, redisPort)) {
                 JedisPubSub pubSub = new JedisPubSub() {
                     @Override
-                    public void onMessage(String channel, String id) {
-                        dirty.add(id);
+                    public void onMessage(String channel, String message) {
+                        if (DashboardEvents.FEED_CHANNEL.equals(channel)) {
+                            // D1: one event (already JSON) from any pod -> straight to the pages.
+                            if (!connections.isEmpty()) {
+                                send("{\"type\":\"event\",\"event\":" + message + "}");
+                            }
+                        } else {
+                            dirty.add(message); // mesh:changed carries a transfer id
+                        }
                     }
                 };
                 subscription = pubSub;
-                System.out.println("[MeshEventServer] Subscribed to " + TransferStore.CHANGED_CHANNEL);
-                jedis.subscribe(pubSub, TransferStore.CHANGED_CHANNEL); // blocks
+                System.out.println("[MeshEventServer] Subscribed to " + TransferStore.CHANGED_CHANNEL
+                        + " and " + DashboardEvents.FEED_CHANNEL);
+                jedis.subscribe(pubSub, TransferStore.CHANGED_CHANNEL, DashboardEvents.FEED_CHANNEL); // blocks
             } catch (Exception e) {
                 if (running) {
                     System.out.println("[MeshEventServer] Redis subscription lost: " + e.getMessage()
