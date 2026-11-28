@@ -308,7 +308,27 @@ function renderAll() {
 }
 
 // ---------------- 6b: KPI tiles ----------------
-function renderKpis() {}
+function renderKpis() {
+  const st = S.stats || {}, on = st.online || {}, ac = st.active || {}, td = st.today || {}, dr = st.direct || {};
+  const tiles = [
+    { k: 'Users online', v: fmtNum(on.total), s: on.total == null ? '' :
+        on.admins + ' admins · ' + on.bots + ' bots' + (on.users ? ' · ' + on.users + ' users' : '') },
+    { k: 'Active transfers', v: fmtNum(ac.total), s: ac.total == null ? '' :
+        ac.moving + ' moving · ' + ac.retrying + ' retrying · ' + ac.waiting + ' waiting' },
+    { k: 'Direct rate', v: dr.pct == null ? '—' : dr.pct + '%', cls: 'c-direct',
+      s: dr.done ? 'last 100 · ' + dr.direct + ' direct · ' + dr.relay + ' relay' : 'last 100 · no done transfers yet' },
+    { k: 'Resumed today', v: fmtNum(td.resumed), cls: 'c-waiting',
+      s: 'survived a drop' + (st.resumed_bytes == null ? '' : ' · ' + fmtBytes(st.resumed_bytes) + ' not re-sent') },
+    { k: 'Failed today', v: fmtNum(td.failed), cls: 'c-failed', s: td.failed == null ? '' :
+        td.expired + ' expired · ' + td.peer_left + ' peer left' + (td.other ? ' · ' + td.other + ' other' : '') },
+    { k: 'Signaling pods', v: st.pods == null ? '—' : fmtNum(st.pods), later: st.pods == null,
+      s: st.pods == null ? 'coming in D2' : '' },
+  ];
+  $('kpis').innerHTML = tiles.map(t =>
+    '<div class="kpi' + (t.later ? ' later' : '') + '"><div class="k">' + esc(t.k) + '</div>' +
+    '<div class="v ' + (t.cls || '') + '">' + esc(t.v) + '</div>' +
+    '<div class="s">' + esc(t.s) + '</div></div>').join('');
+}
 
 // ---------------- 6c: peers ----------------
 function renderPeers() {}
