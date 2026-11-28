@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aperture Dashboard</title>
+<style>
+  /* D1: one page, no libraries. Always dark (black background), like mesh.html. */
+  :root {
+    color-scheme: dark;
+    --bg: #000000; --card: #121418; --line: #262a31; --soft: #1b1e24;
+    --text: #e3e7ee; --muted: #9aa3b5; --faint: #6b7385;
+    --direct: #5b9cff; --relay: #f5a623; --retrying: #facc15; --waiting: #a78bfa;
+    --done: #3ecf8e; --failed: #ff6b6b; --online: #3ecf8e; --server: #8a93a6;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px; }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  #status { font-size: 12px; padding: 2px 10px; border-radius: 10px; background: var(--soft); color: var(--muted); }
+  #status.ok { color: var(--done); }
+  #status.bad { color: var(--failed); }
+  #updated { font-size: 12px; color: var(--faint); margin-left: auto; }
+  #banner { margin: 0 16px 10px; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+            background: var(--soft); color: var(--failed); border: 1px solid var(--line); }
+  main { display: grid; gap: 12px; padding: 0 16px 24px; }
+  .row { display: grid; gap: 12px; }
+  .row.top { grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr); }
+  .row.mid { grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); }
+  @media (max-width: 900px) { .row.top, .row.mid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .card h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+             margin: 0; font-weight: 600; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .hint { font-size: 12px; color: var(--faint); }
+  .empty { color: var(--faint); font-size: 13px; padding: 4px 0; }
+  .pill { font-size: 11px; padding: 1px 9px; border-radius: 999px; white-space: nowrap; background: var(--soft); }
+  .mono { font-family: var(--mono); }
+
+  /* 6b: KPI tiles */
+  #kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .kpi .k { font-size: 12px; color: var(--muted); }
+  .kpi .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .kpi .s { font-size: 12px; color: var(--faint); }
+  .kpi.later .v { color: var(--faint); }
+
+  /* 6c: peers */
+  .peer { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--soft); }
+  .peer:last-child { border-bottom: 0; }
+  .peer .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peer .kind { font-size: 11px; color: var(--faint); }
+  .peer.off .name { color: var(--faint); }
+  .more { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  #peers { max-height: 520px; overflow-y: auto; padding-right: 6px; }
+
+  /* 6d: mesh */
+  #mesh { width: 100%; height: auto; display: block; }
+  #mesh text { fill: var(--text); font-size: 13px; }
+  #mesh .lbl { fill: var(--muted); font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; }
+
+  /* 6e: transfers */
+  .sec { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 12px 0 4px; }
+  .sec:first-of-type { margin-top: 0; }
+  .tr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0;
+        border-bottom: 1px solid var(--soft); font-size: 13px; }
+  .tr:last-child { border-bottom: 0; }
+  .tr .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 6f: events */
+  .seg { display: inline-flex; }
+  .seg button { font: inherit; font-size: 12px; padding: 3px 12px; cursor: pointer;
+                border: 1px solid var(--line); background: var(--card); color: var(--text); margin-left: -1px; }
+  .seg button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 8px 8px 0; }
+  .seg button.on { background: var(--direct); border-color: var(--direct); color: #fff; }
+  #events { font: 12.5px/1.8 var(--mono); }
+  #events .t, #chat .t { color: var(--faint); margin-right: 8px; }
+  #events div { overflow-wrap: anywhere; }
+
+  /* 6g: chat + today by hour */
+  #chat { height: 260px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
+  #chat .who { color: var(--direct); }
+  #chat .sys { color: var(--faint); }
+  #hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; align-items: end; height: 110px; }
+  .hcol { display: flex; flex-direction: column-reverse; height: 100%; }
+  .hcol i { display: block; width: 100%; }
+  .hscroll { overflow-x: auto; }
+  .hscroll > div { min-width: 640px; }
+  #hlab { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px;
+          font: 10px var(--mono); color: var(--faint); text-align: center; margin-top: 4px; }
+
+  /* state colours (text) */
+  .c-direct { color: var(--direct); } .c-relay { color: var(--relay); } .c-retrying { color: var(--retrying); }
+  .c-waiting { color: var(--waiting); } .c-done { color: var(--done); } .c-failed { color: var(--failed); }
+  .c-online { color: var(--online); } .c-muted { color: var(--faint); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Aperture Dashboard</h1>
+  <span id="status">connecting…</span>
+  <span id="updated"></span>
+</header>
+<div id="banner" hidden>Disconnected: the numbers below may be out of date. Reconnecting…</div>
+
+<main>
+  <section id="kpis"></section>
+
+  <div class="row top">
+    <section class="card">
+      <div class="head"><h2>Peers</h2><span class="hint" id="peersHint"></span></div>
+      <div id="peers"><div class="empty">waiting for data…</div></div>
+    </section>
+    <section class="card">
+      <div class="head"><h2>Live mesh · all users</h2><span class="hint" id="meshHint"></span></div>
+      <svg id="mesh" viewBox="0 0 1000 560" aria-label="Live mesh of all users"></svg>
+      <div class="legend">
+        <span><i style="border-color:var(--direct)"></i>direct</span>
+        <span><i style="border-color:var(--relay);border-top-style:dashed"></i>relay</span>
+        <span><i style="border-color:var(--retrying);border-top-style:dotted"></i>reconnecting</span>
+        <span><i style="border-color:var(--waiting);border-top-style:dashed"></i>waiting</span>
+        <span><i style="border-color:var(--server);border-top-style:dotted"></i>signaling only</span>
+        <span><i style="border-color:var(--faint);border-top-style:dotted"></i>offline (faded)</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="row mid">
+    <section class="card">
+      <div class="head"><h2>Transfers</h2><span class="hint" id="trHint"></span></div>
+      <div class="sec">Needs attention</div>
+      <div id="attention"></div>
+      <div class="sec">Notable finished (≥ 1 GB or resumed)</div>
+      <div id="notable"></div>
+    </section>
+    <section class="card">
+      <div class="head"><h2>Chat</h2><span class="hint">read only · live</span></div>
+      <div id="chat"><div class="empty">no messages since this page opened</div></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="head">
+      <h2>Recent events</h2>
+      <span class="seg"><button id="fImp" class="on">Important</button><button id="fAll">All</button></span>
+    </div>
+    <div id="events"><div class="empty">no events yet</div></div>
+    <div class="more" id="evMore"></div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Today by hour</h2><span class="hint" id="hoursHint"></span></div>
+    <div class="hscroll"><div>
+      <div id="hours"></div>
+      <div id="hlab"></div>
+    </div></div>
+    <div class="legend">
+      <span><i style="border-color:var(--done);border-top-width:8px"></i>done</span>
+      <span><i style="border-color:var(--failed);border-top-width:8px"></i>failed</span>
+    </div>
+  </section>
+</main>
+
+<script>
+/*
+ * D1 dashboard. Listens to MeshEventServer (same WebSocket as mesh.html):
+ *   snapshot / update  -> transfers (mesh lines, needs attention)
+ *   hello              -> everything once, when the page opens
+ *   peers / stats / finished -> every 2 s
+ *   event              -> one event as it happens (join, leave, chat, transfer)
+ * The page only listens; it never sends anything.
+ */
+const WS_PORT = new URLSearchParams(location.search).get('ws') || '30001';
+const KEEP_FINISHED_MS = 10000;   // done/failed lines stay on the mesh this long
+const BIG_BYTES = 1e9;            // "notable" finished transfer (same as the server)
+const MAX_EVENTS = 100, MAX_CHAT = 100, SHOW_EVENTS = 30, SHOW_ATTENTION = 8, SHOW_NOTABLE = 8;
+
+// One place for everything the page knows.
+const S = {
+  open: false, everOpen: false, lastMsg: 0,
+  transfers: new Map(),           // id -> transfer (from snapshot / update)
+  peers: null, stats: null, finished: [],
+  eventsImp: [], eventsAll: [],   // newest first
+  chat: [],                       // oldest first (like a chat window)
+  features: [], filter: 'imp',
+};
+
+// ---------------- helpers ----------------
+const $ = (id) => document.getElementById(id);
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// Pod names like dummy-client-5d67c85d89-g728b -> dummy-client-g728b (same as mesh.html)
+function shortName(n) {
+  const m = /^(.*)-[a-z0-9]{8,10}-([a-z0-9]{5})$/.exec(n || '');
+  return m ? m[1] + '-' + m[2] : (n || '?');
+}
+const shortId = (id) => String(id || '').slice(0, 6);
+// The same shortening inside a sentence (event texts carry full pod names).
+const shortText = (s) => String(s || '').replace(/([a-z0-9-]+)-[a-z0-9]{8,10}-([a-z0-9]{5})\b/g, '$1-$2');
+const fmtNum = (n) => (n == null ? '—' : Number(n).toLocaleString());
+function fmtBytes(b) {
+  if (!b) return '';
+  if (b >= 1e9) return (b / 1e9).toFixed(1) + ' GB';
+  if (b >= 1e6) return Math.round(b / 1e6) + ' MB';
+  if (b >= 1e3) return Math.round(b / 1e3) + ' KB';
+  return b + ' B';
+}
+function fmtDur(ms) {
+  const s = Math.max(1, Math.round((ms || 0) / 1000));
+  return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+}
+function fmtTime(ms) {
+  return new Date(ms || Date.now()).toLocaleTimeString([], { hour12: false });
+}
+function pushCapped(list, item, max, front) {
+  if (front) { list.unshift(item); if (list.length > max) list.pop(); }
+  else { list.push(item); if (list.length > max) list.shift(); }
+}
+
+// ---------------- 6a: connection ----------------
+let ws, retryMs = 1000;
+function connect() {
+  ws = new WebSocket('ws://' + (location.hostname || 'localhost') + ':' + WS_PORT);
+  ws.onopen = () => { S.open = S.everOpen = true; retryMs = 1000; renderStatus(); };
+  ws.onclose = () => {
+    S.open = false; renderStatus();
+    setTimeout(connect, retryMs);
+    retryMs = Math.min(retryMs * 2, 15000);
+  };
+  ws.onerror = () => {};
+  ws.onmessage = (evt) => {
+    let msg;
+    try { msg = JSON.parse(evt.data); } catch { return; }
+    S.lastMsg = Date.now();
+    handle(msg);
+  };
+}
+
+// One message -> update the state -> redraw the panels it touches.
+function handle(msg) {
+  switch (msg.type) {
+    case 'snapshot': {
+      const now = Date.now();
+      const seen = new Set();
+      for (const t of msg.transfers || []) { seen.add(t.id); keepTransfer(t, now); }
+      // Gone from Redis and not finished here: drop it.
+      for (const [id, t] of S.transfers) if (!seen.has(id) && !t.finishedAt) S.transfers.delete(id);
+      renderMesh(); renderTransfers();
+      break;
+    }
+    case 'update':
+      if (msg.transfer) keepTransfer(msg.transfer, Date.now());
+      renderMesh(); renderTransfers();
+      break;
+    case 'hello':
+      S.features = msg.features || [];
+      S.peers = msg.peers; S.stats = msg.stats; S.finished = msg.finished || [];
+      S.eventsImp = (msg.events && msg.events.important) || [];
+      S.eventsAll = (msg.events && msg.events.all) || [];
+      // Joins / leaves are stored, so the chat panel can show them after a reload (oldest first).
+      S.chat = S.eventsAll.filter(e => e.kind === 'join' || e.kind === 'leave').slice(0, MAX_CHAT).reverse();
+      renderAll();
+      break;
+    case 'peers': S.peers = msg.peers; renderKpis(); renderPeers(); renderMesh(); break;
+    case 'stats': S.stats = msg.stats; renderKpis(); renderHours(); break;
+    case 'finished': S.finished = msg.finished || []; renderTransfers(); break;
+    case 'event': if (msg.event) addEvent(msg.event); break;
+    default: break; // unknown types are ignored, so the server can add new ones safely
+  }
+  renderStatus();
+}
+
+function keepTransfer(t, now) {
+  const old = S.transfers.get(t.id);
+  const final = t.state === 'done' || t.state === 'failed';
+  S.transfers.set(t.id, { ...t, seenAt: now, finishedAt: final ? (old && old.finishedAt) || now : 0 });
+}
+
+function addEvent(e) {
+  if (e.kind === 'chat' || e.kind === 'join' || e.kind === 'leave') {
+    pushCapped(S.chat, e, MAX_CHAT, false);
+    renderChat();
+    if (e.kind === 'chat') return; // chat is live only: not in the events list
+  }
+  pushCapped(S.eventsAll, e, MAX_EVENTS, true);
+  if (e.level === 'important') pushCapped(S.eventsImp, e, MAX_EVENTS, true);
+  renderEvents();
+}
+
+function renderStatus() {
+  const st = $('status');
+  if (S.open) { st.textContent = 'live'; st.className = 'ok'; }
+  else { st.textContent = S.everOpen ? 'reconnecting…' : 'connecting…'; st.className = 'bad'; }
+  $('banner').hidden = S.open || !S.everOpen;
+  $('updated').textContent = S.lastMsg ? 'last update ' + fmtTime(S.lastMsg) : '';
+}
+
+function renderAll() {
+  renderKpis(); renderPeers(); renderMesh(); renderTransfers();
+  renderEvents(); renderChat(); renderHours();
+}
+
+// ---------------- 6b: KPI tiles ----------------
+function renderKpis() {}
+
+// ---------------- 6c: peers ----------------
+function renderPeers() {}
+
+// ---------------- 6d: live mesh ----------------
+function renderMesh() {}
+
+// ---------------- 6e: transfers ----------------
+function renderTransfers() {}
+
+// ---------------- 6f: recent events ----------------
+function renderEvents() {}
+
+// ---------------- 6g: chat + today by hour ----------------
+function renderChat() {}
+function renderHours() {}
+
+// ---------------- start ----------------
+renderAll();
+renderStatus();
+connect();
+// Once a second: countdowns, fading finished lines, the "last update" time.
+setInterval(() => { renderMesh(); renderTransfers(); renderStatus(); }, 1000);
+</script>
+</body>
+</html>
