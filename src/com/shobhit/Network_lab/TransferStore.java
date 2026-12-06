@@ -65,7 +65,8 @@ public class TransferStore {
         CHANGED,    // state updated (path / progress / retrying / waiting / started)
         DONE,       // this call made it done — count it (exactly once)
         FAILED,     // this call made it failed — count it (exactly once)
-        RESUMED     // D1: moving again after retrying / waiting
+        RESUMED,    // D1: moving again after retrying / waiting
+        PAUSED      // F2: first 'waiting' of a pause (send the dashboard event once)
     }
 
     // Current time in ms from Redis's own clock, so pod clocks never matter.
@@ -148,7 +149,8 @@ public class TransferStore {
     //       3 path, 4 pct, 5 reason (for retrying: "n/3"), 6 finishedTtl, 7 channel,
     //       8 user ('' = server itself), 9 waitSecs ('waiting': seconds from now;
     //       'receiver_left': the TTL, counted from created_at), 10 day, 11 hour (D1)
-    // Returns 0 ignored, 1 changed, 2 became done, 3 became failed, 4 resumed (D1).
+    // Returns 0 ignored, 1 changed, 2 became done, 3 became failed, 4 resumed (D1),
+    //         5 paused (F2: the FIRST 'waiting' of a pause; repeats return 1).
     private static final String APPLY_SCRIPT =
             NOW_MS + FINISH_FN +
             "local state = redis.call('HGET', KEYS[1], 'state') " +
@@ -162,6 +164,8 @@ public class TransferStore {
             "end " +
             "local ev = ARGV[2] " +
             "local publish = true " +
+            // F2: true only for the first 'waiting' of a pause (not the per-minute repeats).
+            "local newPause = false " +
             "if ev == 'path' then " +
             "  if ARGV[3] == '' then return 0 end " +
             // Both sides report the same path: second report only refreshes the time.
@@ -180,6 +184,7 @@ public class TransferStore {
             "  redis.call('HSET', KEYS[1], 'state', 'retrying', 'retry', ARGV[5], 'updated_at', now) " +
             "elseif ev == 'waiting' then " +
             // B3b: sender gone; receiver keeps its chunks until wait_until.
+            "  newPause = state ~= 'waiting' or redis.call('HGET', KEYS[1], 'wait_for') ~= 'sender' " +
             "  local secs = tonumber(ARGV[9]) or 0 " +
             "  local wu = now + secs * 1000 " +
             "  redis.call('HSET', KEYS[1], 'state', 'waiting', 'wait_until', wu, " +
@@ -232,6 +237,7 @@ public class TransferStore {
             "if (ev == 'path' or ev == 'progress') and (state == 'retrying' or state == 'waiting') then " +
             "  return 4 " +
             "end " +
+            "if newPause then return 5 end " +
             "return 1";
 
     // B3b: the sweeper's check, done atomically in one script so a transfer
@@ -416,6 +422,7 @@ public class TransferStore {
             case 2 -> Result.DONE;
             case 3 -> Result.FAILED;
             case 4 -> Result.RESUMED;
+            case 5 -> Result.PAUSED;
             default -> Result.IGNORED;
         };
     }

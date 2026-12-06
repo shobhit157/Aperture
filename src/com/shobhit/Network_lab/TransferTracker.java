@@ -213,7 +213,9 @@ public class TransferTracker {
                 if (prometheus != null) prometheus.recordTransferFailed();
                 System.out.println("[TRANSFER] failed id=" + id + " reason=" + reason);
                 dashFailed(id);
-            } else if (r == TransferStore.Result.CHANGED && state.equals("waiting")) {
+            } else if (r == TransferStore.Result.PAUSED) {
+                // F2: only the first "waiting" of a pause; the receiver repeats
+                // it every minute (with fewer secs) and those return CHANGED.
                 System.out.println("[TRANSFER] waiting id=" + id + " for " + waitSecs + "s"
                         + (reason == null || reason.isEmpty() ? "" : " (" + reason + ")"));
                 dash(DashboardEvents.IMPORTANT, "waiting", id,
