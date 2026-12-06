@@ -66,7 +66,8 @@ public class TransferTracker {
     private static final int MAX_ID_LENGTH = 64;
 
     // D1: a done transfer this big (bytes) is "important" on the dashboard.
-    private static final long BIG_BYTES = envLong("DASHBOARD_BIG_BYTES", 1_000_000_000L);
+    // F4: 1 GB = 1024^3 bytes, the same as the dashboard page.
+    private static final long BIG_BYTES = envLong("DASHBOARD_BIG_BYTES", 1_073_741_824L);
 
     private final TransferStore store;
     private final RedisClientRegistry registry;
@@ -304,11 +305,14 @@ public class TransferTracker {
         }
     }
 
-    // 1500000000 -> "1.5 GB", 300000000 -> "300 MB", 5000 -> "5 KB"
+    // F4: 1 KB = 1024 bytes, 1 MB = 1024 KB, 1 GB = 1024 MB (same as the dashboard).
+    private static final long KB = 1024L, MB = 1024L * KB, GB = 1024L * MB;
+
+    // 1610612736 -> "1.5 GB", 31457280 -> "30 MB", 5120 -> "5 KB"
     private static String bytes(long b) {
-        if (b >= 1_000_000_000L) return String.format("%.1f GB", b / 1e9);
-        if (b >= 1_000_000L) return (b / 1_000_000L) + " MB";
-        if (b >= 1_000L) return (b / 1_000L) + " KB";
+        if (b >= GB) return String.format("%.1f GB", (double) b / GB);
+        if (b >= MB) return Math.round((double) b / MB) + " MB";
+        if (b >= KB) return Math.round((double) b / KB) + " KB";
         return b + " B";
     }
 

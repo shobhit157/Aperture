@@ -180,7 +180,7 @@
  */
 const WS_PORT = new URLSearchParams(location.search).get('ws') || '30001';
 const KEEP_FINISHED_MS = 10000;   // done/failed lines stay on the mesh this long
-const BIG_BYTES = 1e9;            // "notable" finished transfer (same as the server)
+const BIG_BYTES = 1073741824;     // F4: "notable" = 1 GB (1024³ bytes), same as the server
 const MAX_EVENTS = 100, MAX_CHAT = 100, SHOW_EVENTS = 100, SHOW_ATTENTION = 8, SHOW_NOTABLE = 8;
 
 // One place for everything the page knows.
@@ -207,11 +207,12 @@ const shortId = (id) => String(id || '').slice(0, 6);
 // The same shortening inside a sentence (event texts carry full pod names).
 const shortText = (s) => String(s || '').replace(/([a-z0-9-]+)-[a-z0-9]{8,10}-([a-z0-9]{5})\b/g, '$1-$2');
 const fmtNum = (n) => (n == null ? '—' : Number(n).toLocaleString());
+// F4: 1 KB = 1024 bytes, 1 MB = 1024 KB, 1 GB = 1024 MB (same as the server).
 function fmtBytes(b) {
   if (!b) return '';
-  if (b >= 1e9) return (b / 1e9).toFixed(1) + ' GB';
-  if (b >= 1e6) return Math.round(b / 1e6) + ' MB';
-  if (b >= 1e3) return Math.round(b / 1e3) + ' KB';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
+  if (b >= 1048576) return Math.round(b / 1048576) + ' MB';
+  if (b >= 1024) return Math.round(b / 1024) + ' KB';
   return b + ' B';
 }
 function fmtDur(ms) {
