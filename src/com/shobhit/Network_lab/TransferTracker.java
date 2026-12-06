@@ -227,9 +227,16 @@ public class TransferTracker {
             } else if (r == TransferStore.Result.CHANGED && state.equals("retrying")) {
                 dash(DashboardEvents.ROUTINE, "retrying", id, "retrying " + nz(reason));
             } else if (r == TransferStore.Result.RESUMED) {
-                Map<String, String> t = store.get(id);
+                // F3: "resumed at 0%" looks odd, so only show the % when it is above 0.
+                String nowPct = nz(store.get(id).get("pct")).trim();
+                double p;
+                try {
+                    p = nowPct.isEmpty() ? 0 : Double.parseDouble(nowPct);
+                } catch (NumberFormatException e) {
+                    p = 0;
+                }
                 dash(DashboardEvents.IMPORTANT, "resumed", id,
-                        "resumed at " + nz(t.get("pct")) + "%");
+                        p > 0 ? "resumed at " + nowPct + "%" : "resumed");
             }
         } catch (Exception e) {
             System.out.println("[TRANSFER] apply failed id=" + id + " state=" + state + ": " + e.getMessage());
