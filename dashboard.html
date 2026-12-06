@@ -124,9 +124,9 @@
         <span><i style="border-color:var(--direct)"></i>direct</span>
         <span><i style="border-color:var(--relay);border-top-style:dashed"></i>relay</span>
         <span><i style="border-color:var(--retrying);border-top-style:dotted"></i>reconnecting</span>
-        <span><i style="border-color:var(--waiting);border-top-style:dashed"></i>waiting</span>
+        <span><i style="border-color:var(--done)"></i>done (fades)</span>
+        <span><i style="border-color:var(--failed)"></i>failed (fades)</span>
         <span><i style="border-color:var(--server);border-top-style:dotted"></i>signaling only</span>
-        <span><i style="border-color:var(--faint);border-top-style:dotted"></i>offline (faded)</span>
       </div>
     </section>
   </div>
@@ -136,6 +136,8 @@
       <div class="head"><h2>Transfers</h2><span class="hint" id="trHint"></span></div>
       <div class="sec">Needs attention</div>
       <div id="attention"></div>
+      <div class="sec">Waiting for a peer</div>
+      <div id="waitingList"></div>
       <div class="sec">Notable finished (≥ 1 GB or resumed)</div>
       <div id="notable"></div>
     </section>
@@ -375,17 +377,33 @@ function lineStyle(t, now) {
   if (t.path === 'relay') return { c: 'var(--relay)', d: '8 6', lbl: t.pct + '% relay' };
   return { c: 'var(--direct)', d: '', lbl: t.pct + '%' };
 }
+// F1: is this peer online right now? ("waiting" = online, but has a paused transfer)
+function isOnline(name) {
+  const x = ((S.peers && S.peers.list) || []).find(p => p.name === name);
+  return !!x && (x.state === 'online' || x.state === 'waiting');
+}
+// F1: sort transfers into the groups the panels use.
+//   live     = moving or retrying, plus done/failed still fading (drawn on the mesh)
+//   waiting  = paused, waiting for a peer (NOT drawn on the mesh)
+//   retrying = for "Needs attention"
+function groupTransfers(now) {
+  const g = { live: [], waiting: [], retrying: [] };
+  for (const t of S.transfers.values()) {
+    if (t.finishedAt) { if (now - t.finishedAt <= KEEP_FINISHED_MS) g.live.push(t); continue; }
+    if (t.state === 'waiting') { g.waiting.push(t); continue; }
+    if (t.state === 'retrying') g.retrying.push(t);
+    g.live.push(t);
+  }
+  return g;
+}
 function renderMesh() {
   const svg = $('mesh'), now = Date.now();
   for (const [id, t] of S.transfers) {
     if (t.finishedAt && now - t.finishedAt > KEEP_FINISHED_MS) S.transfers.delete(id);
   }
-  // Everyone in the peers list, plus anyone in a transfer who isn't (offline).
+  // F1: online peers only (no offline / "offline_waited" peers on the mesh).
   const info = new Map();
-  for (const x of (S.peers && S.peers.list) || []) info.set(x.name, x);
-  for (const t of S.transfers.values()) {
-    for (const n of [t.from, t.to]) if (n && !info.has(n)) info.set(n, { name: n, state: 'offline' });
-  }
+  for (const x of (S.peers && S.peers.list) || []) if (isOnline(x.name)) info.set(x.name, x);
   const names = [...info.keys()].sort();
   const cx = 500, cy = 280;
   const r = names.length > 1 ? Math.min(230, 90 + names.length * 16) : 160;
@@ -394,22 +412,26 @@ function renderMesh() {
     const a = (2 * Math.PI * i) / Math.max(1, names.length) - Math.PI / 2;
     pos.set(n, { x: cx + r * Math.cos(a), y: cy + r * 0.92 * Math.sin(a) });
   });
-  const off = (x) => x.state === 'offline' || x.state === 'offline_waited';
   const showLabels = names.length <= 30;
 
   svg.replaceChildren();
-  // Signaling lines: server -> every online peer.
+  // 1. Signaling lines: server -> every online peer.
   for (const n of names) {
-    if (off(info.get(n))) continue;
     const p = pos.get(n);
     svgEl('line', { x1: cx, y1: cy, x2: p.x, y2: p.y, stroke: 'var(--server)', 'stroke-width': 1,
       'stroke-dasharray': '2 5', opacity: .55 }, svg);
   }
-  // Transfer lines: curved, so two transfers between the same pair don't overlap.
+  // 2. Server in the middle (F1: drawn BEFORE transfer lines and labels).
+  svgEl('circle', { cx, cy, r: 30, fill: 'var(--soft)', stroke: 'var(--server)', 'stroke-width': 1.5 }, svg);
+  svgEl('text', { x: cx, y: cy + 4, 'text-anchor': 'middle', class: 'lbl' }, svg).textContent = 'server';
+  // 3. Transfer lines (F1: live transfers only). Curved, so two transfers between the same pair don't overlap.
+  const labels = [];
+  let drawn = 0;
   const pairCount = new Map();
-  for (const t of S.transfers.values()) {
+  for (const t of groupTransfers(now).live) {
     const a = pos.get(t.from), b = pos.get(t.to);
     if (!a || !b) continue;
+    drawn++;
     const key = [t.from, t.to].sort().join('|');
     const k = pairCount.get(key) || 0; pairCount.set(key, k + 1);
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -421,62 +443,74 @@ function renderMesh() {
     const fade = t.finishedAt ? Math.max(.15, 1 - (now - t.finishedAt) / KEEP_FINISHED_MS) : 1;
     svgEl('path', { d: 'M' + a.x + ' ' + a.y + ' Q' + qx + ' ' + qy + ' ' + b.x + ' ' + b.y,
       fill: 'none', stroke: s.c, 'stroke-width': 3, 'stroke-dasharray': s.d, opacity: fade }, svg);
-    const lx = (a.x + 2 * qx + b.x) / 4, ly = (a.y + 2 * qy + b.y) / 4;
-    const w = 12 + s.lbl.length * 7;
-    svgEl('rect', { x: lx - w / 2, y: ly - 11, width: w, height: 22, rx: 11, fill: 'var(--card)',
-      stroke: s.c, opacity: fade }, svg);
-    const tx = svgEl('text', { x: lx, y: ly + 4, 'text-anchor': 'middle', class: 'lbl', opacity: fade }, svg);
-    tx.textContent = s.lbl;
+    labels.push({ x: (a.x + 2 * qx + b.x) / 4, y: (a.y + 2 * qy + b.y) / 4, s, fade });
   }
-  // Server in the middle.
-  svgEl('circle', { cx, cy, r: 30, fill: 'var(--soft)', stroke: 'var(--server)', 'stroke-width': 1.5 }, svg);
-  svgEl('text', { x: cx, y: cy + 4, 'text-anchor': 'middle', class: 'lbl' }, svg).textContent = 'server';
-  // Peers.
+  // 4. Peers.
   for (const n of names) {
-    const x = info.get(n), p = pos.get(n), isOff = off(x);
-    const col = isOff ? 'var(--faint)' : x.state === 'waiting' ? 'var(--waiting)' : 'var(--online)';
-    const c = svgEl('circle', { cx: p.x, cy: p.y, r: 16, fill: 'var(--card)', stroke: col, 'stroke-width': 2.5,
-      'stroke-dasharray': isOff ? '3 4' : '', opacity: isOff ? .6 : 1 }, svg);
-    svgEl('title', {}, c).textContent = n + (isOff ? ' (offline)' : '');
+    const x = info.get(n), p = pos.get(n);
+    const col = x.state === 'waiting' ? 'var(--waiting)' : 'var(--online)';
+    const c = svgEl('circle', { cx: p.x, cy: p.y, r: 16, fill: 'var(--card)', stroke: col, 'stroke-width': 2.5 }, svg);
+    svgEl('title', {}, c).textContent = n;
     if (showLabels) {
       const below = p.y > cy;
-      svgEl('text', { x: p.x, y: below ? p.y + 34 : p.y - 24, 'text-anchor': 'middle',
-        opacity: isOff ? .6 : 1 }, svg).textContent = shortName(n) + (isOff ? ' (off)' : '');
+      svgEl('text', { x: p.x, y: below ? p.y + 34 : p.y - 24, 'text-anchor': 'middle' }, svg).textContent = shortName(n);
     }
+  }
+  // 5. Transfer labels LAST, so nothing covers them.
+  for (const L of labels) {
+    const w = 12 + L.s.lbl.length * 7;
+    svgEl('rect', { x: L.x - w / 2, y: L.y - 11, width: w, height: 22, rx: 11, fill: 'var(--card)',
+      stroke: L.s.c, opacity: L.fade }, svg);
+    const tx = svgEl('text', { x: L.x, y: L.y + 4, 'text-anchor': 'middle', class: 'lbl', opacity: L.fade }, svg);
+    tx.textContent = L.s.lbl;
   }
   if (!names.length) {
     svgEl('text', { x: cx, y: cy + 60, 'text-anchor': 'middle', class: 'lbl' }, svg).textContent = 'nobody online';
   }
   const more = S.peers && S.peers.more ? ' · showing ' + names.length + ' (list capped)' : '';
-  $('meshHint').textContent = S.transfers.size + ' transfer line' + (S.transfers.size === 1 ? '' : 's') + more;
+  $('meshHint').textContent = drawn + ' transfer line' + (drawn === 1 ? '' : 's') + more;
 }
 
 // ---------------- 6e: transfers ----------------
 function renderTransfers() {
   const now = Date.now();
-  // Needs attention: active transfers that are retrying or waiting, then recent failures.
+  const g = groupTransfers(now);
+  const tr = (r) => '<div class="tr"><span class="what" title="' + esc(r.what) + '">' + esc(r.what) +
+    '</span><span class="pill ' + r.cls + '">' + esc(r.tag) + '</span></div>';
+
+  // F1 · Needs attention: retrying transfers, then failures from the last 15 min.
   const rows = [];
-  let moving = 0;
-  for (const t of S.transfers.values()) {
-    if (t.finishedAt) continue;
-    if (t.state === 'retrying' || t.state === 'waiting') {
-      const s = lineStyle(t, now);
-      rows.push({ what: shortId(t.id) + ' · ' + shortName(t.from) + ' → ' + shortName(t.to) + ' · ' + t.pct + '%',
-        tag: s.lbl, cls: t.state === 'retrying' ? 'c-retrying' : 'c-waiting' });
-    } else moving++;
+  for (const t of g.retrying) {
+    rows.push({ what: shortId(t.id) + ' · ' + shortName(t.from) + ' → ' + shortName(t.to) + ' · ' + t.pct + '%',
+      tag: lineStyle(t, now).lbl, cls: 'c-retrying' });
   }
   for (const f of S.finished) {
     if (f.result !== 'failed' || now - f.finished_at > 15 * 60000) continue;
     rows.push({ what: shortId(f.id) + ' · ' + shortName(f.from) + ' → ' + shortName(f.to) +
       (f.size ? ' · ' + fmtBytes(f.size) : ''), tag: f.kind === 'peer_left' ? 'peer left' : (f.kind || 'failed'), cls: 'c-failed' });
   }
-  const tr = (r) => '<div class="tr"><span class="what" title="' + esc(r.what) + '">' + esc(r.what) +
-    '</span><span class="pill ' + r.cls + '">' + esc(r.tag) + '</span></div>';
   $('attention').innerHTML = rows.length
     ? rows.slice(0, SHOW_ATTENTION).map(tr).join('') +
       (rows.length > SHOW_ATTENTION ? '<div class="more">+ ' + (rows.length - SHOW_ATTENTION) + ' more</div>' : '')
     : '<div class="empty">nothing needs attention</div>';
-  $('trHint').textContent = moving + ' moving (see mesh)';
+
+  // F1 · Waiting for a peer: who is offline + minutes left (or "both offline").
+  const wrows = g.waiting.map(t => {
+    const fromOn = isOnline(t.from), toOn = isOnline(t.to);
+    const both = !fromOn && !toOn;
+    const who = both ? 'both offline'
+      : (t.wait_for === 'receiver' ? shortName(t.to) : shortName(t.from)) + ' offline';
+    const min = Math.max(1, Math.round((t.wait_left_ms - (now - t.seenAt)) / 60000));
+    return { what: shortId(t.id) + ' · ' + shortName(t.from) + ' → ' + shortName(t.to) + ' · ' + t.pct + '% · ' + who,
+      tag: both ? 'both offline · cancels within 5 min' : min + ' min left', cls: both ? 'c-failed' : 'c-waiting' };
+  });
+  $('waitingList').innerHTML = wrows.length
+    ? wrows.slice(0, SHOW_ATTENTION).map(tr).join('') +
+      (wrows.length > SHOW_ATTENTION ? '<div class="more">+ ' + (wrows.length - SHOW_ATTENTION) + ' more</div>' : '')
+    : '<div class="empty">nobody is waiting</div>';
+
+  const moving = g.live.filter(t => !t.finishedAt && t.state !== 'retrying').length;
+  $('trHint').textContent = moving + ' moving (see mesh) · ' + g.waiting.length + ' waiting';
 
   // Notable finished: big or survived a drop.
   const notable = S.finished.filter(f => f.result === 'done' && (f.size >= BIG_BYTES || f.pauses > 0));
