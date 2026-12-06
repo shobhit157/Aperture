@@ -19,6 +19,7 @@ import java.util.Map;
  *                      B3b: + wait_until, wait_reason while state = waiting
  *                           + retry ("2/3") while state = retrying
  *                      B3c: + wait_for ("sender" | "receiver") while waiting
+ *                      F6:  + both_off_since (ms) while sender AND receiver are offline
  *   transfers:active   sorted set: active ids, score = updated_at (ms)
  *   mesh:changed       pub/sub channel: "<id>" whenever a transfer changes
  *
@@ -277,6 +278,35 @@ public class TransferStore {
             "redis.call('PUBLISH', ARGV[7], ARGV[1]) " +
             "return 3";
 
+    // F6: marks "both peers offline since now" — only if not already marked
+    // (so two pods seeing it at once don't restart the timer or log it twice).
+    // KEYS[1]=transfer:<id>   Returns 1 if this call marked it, else 0.
+    private static final String MARK_BOTH_OFF_SCRIPT =
+            NOW_MS +
+            "local state = redis.call('HGET', KEYS[1], 'state') " +
+            "if (not state) or state == 'done' or state == 'failed' then return 0 end " +
+            "return redis.call('HSETNX', KEYS[1], 'both_off_since', now)";
+
+    // F6: fails a transfer whose peers have both been offline for graceMs.
+    // Checked atomically, so a transfer whose timer was just cleared (someone
+    // came back) is never failed by mistake.
+    // KEYS[1]=transfer:<id>  KEYS[2]=transfers:active
+    // ARGV: 1 id, 2 graceMs, 3 reason, 4 finishedTtl, 5 channel, 6 day, 7 hour
+    // Returns 3 if this call failed it, else 0.
+    private static final String BOTH_OFF_FAIL_SCRIPT =
+            NOW_MS + FINISH_FN +
+            "local state = redis.call('HGET', KEYS[1], 'state') " +
+            "if (not state) or state == 'done' or state == 'failed' then return 0 end " +
+            "local since = tonumber(redis.call('HGET', KEYS[1], 'both_off_since')) " +
+            "if (not since) or now - since < tonumber(ARGV[2]) then return 0 end " +
+            "redis.call('HSET', KEYS[1], 'state', 'failed', 'reason', ARGV[3], 'updated_at', now) " +
+            "redis.call('HDEL', KEYS[1], 'wait_until', 'wait_reason', 'wait_for', 'retry', 'both_off_since') " +
+            "redis.call('ZREM', KEYS[2], ARGV[1]) " +
+            "redis.call('EXPIRE', KEYS[1], ARGV[4]) " +
+            "finish(KEYS[1], 'failed', ARGV[6], ARGV[7], now) " +
+            "redis.call('PUBLISH', ARGV[5], ARGV[1]) " +
+            "return 3";
+
     private final JedisPool pool;
 
     public TransferStore(String host, int port) {
@@ -361,6 +391,31 @@ public class TransferStore {
                             nz(silentReason), nz(waitedSenderReason),
                             String.valueOf(FINISHED_TTL_SECONDS), CHANGED_CHANNEL,
                             nz(waitedReceiverReason), today(), hourNow()));
+            return toResult(r);
+        }
+    }
+
+    /** F6: start the "both peers offline" timer (true if this call started it). */
+    public boolean markBothOffline(String id) {
+        try (Jedis jedis = pool.getResource()) {
+            return toLong(jedis.eval(MARK_BOTH_OFF_SCRIPT, List.of(key(id)), List.of())) == 1L;
+        }
+    }
+
+    /** F6: a peer is back, so stop the "both peers offline" timer. */
+    public void clearBothOffline(String id) {
+        try (Jedis jedis = pool.getResource()) {
+            jedis.hdel(key(id), "both_off_since");
+        }
+    }
+
+    /** F6: fails the transfer if both peers have been offline for graceMs. */
+    public Result failIfBothOffline(String id, long graceMs, String reason) {
+        try (Jedis jedis = pool.getResource()) {
+            Object r = jedis.eval(BOTH_OFF_FAIL_SCRIPT,
+                    List.of(key(id), ACTIVE_KEY),
+                    List.of(id, String.valueOf(graceMs), nz(reason),
+                            String.valueOf(FINISHED_TTL_SECONDS), CHANGED_CHANNEL, today(), hourNow()));
             return toResult(r);
         }
     }

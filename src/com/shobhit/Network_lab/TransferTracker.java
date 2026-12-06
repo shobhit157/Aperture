@@ -69,6 +69,10 @@ public class TransferTracker {
     // F4: 1 GB = 1024^3 bytes, the same as the dashboard page.
     private static final long BIG_BYTES = envLong("DASHBOARD_BIG_BYTES", 1_073_741_824L);
 
+    // F6: both peers offline this long (counted from when the second one was
+    // found gone) -> the transfer fails with "both peers left".
+    private static final long BOTH_OFFLINE_GRACE_SECS = envLong("BOTH_OFFLINE_GRACE_SECS", 300);
+
     private final TransferStore store;
     private final RedisClientRegistry registry;
     private final PrometheusMetricsServer prometheus; // may be null
@@ -97,6 +101,9 @@ public class TransferTracker {
     public void startSweeper() {
         // B3d: first sweep after START_GRACE_MS, then every SWEEP_EVERY_MS.
         scheduler.scheduleAtFixedRate(this::sweepSilent,
+                START_GRACE_MS, SWEEP_EVERY_MS, TimeUnit.MILLISECONDS);
+        // F6: same timing for the "both peers offline" check.
+        scheduler.scheduleAtFixedRate(this::sweepBothOffline,
                 START_GRACE_MS, SWEEP_EVERY_MS, TimeUnit.MILLISECONDS);
     }
 
@@ -177,6 +184,15 @@ public class TransferTracker {
                         System.out.println("[TRANSFER] sender " + user + " left, receiver decides id=" + id
                                 + " state=" + t.get("state"));
                     }
+                    // F6: if the OTHER side is offline too, start the both-offline timer.
+                    String other = user.equals(t.get("to")) ? t.get("from")
+                            : user.equals(t.get("from")) ? t.get("to") : null;
+                    if (other != null && registry.getInstanceId(other) == null && store.markBothOffline(id)) {
+                        System.out.println("[TRANSFER] both peers offline id=" + id + ", fails in "
+                                + BOTH_OFFLINE_GRACE_SECS + "s unless one comes back");
+                        dash(DashboardEvents.IMPORTANT, "waiting", id,
+                                "both peers offline, cancels in " + Math.max(1, BOTH_OFFLINE_GRACE_SECS / 60) + " min");
+                    }
                 }
             } catch (Exception e) {
                 System.out.println("[TRANSFER] peer-left check failed for " + user + ": " + e.getMessage());
@@ -199,6 +215,31 @@ public class TransferTracker {
             }
         } catch (Exception e) {
             System.out.println("[TRANSFER] sweep failed: " + e.getMessage());
+        }
+    }
+
+    // F6: fails transfers whose sender AND receiver have both been offline for
+    // BOTH_OFFLINE_GRACE_SECS. If either one is back, the timer is cleared.
+    // Runs on every pod; the Lua script makes sure only one pod fails it.
+    private void sweepBothOffline() {
+        try {
+            for (String id : store.activeIds()) {
+                Map<String, String> t = store.get(id);
+                if (nz(t.get("both_off_since")).isEmpty()) continue;
+                if (registry.getInstanceId(nz(t.get("from"))) != null
+                        || registry.getInstanceId(nz(t.get("to"))) != null) {
+                    store.clearBothOffline(id); // someone is back: cancel the timer
+                    continue;
+                }
+                TransferStore.Result r = store.failIfBothOffline(id, BOTH_OFFLINE_GRACE_SECS * 1000, "both peers left");
+                if (r == TransferStore.Result.FAILED) {
+                    if (prometheus != null) prometheus.recordTransferFailed();
+                    System.out.println("[TRANSFER] failed id=" + id + " (both peers left)");
+                    dashFailed(id);
+                }
+            }
+        } catch (Exception e) {
+            System.out.println("[TRANSFER] both-offline sweep failed: " + e.getMessage());
         }
     }
 
@@ -337,6 +378,8 @@ public class TransferTracker {
         List<String> lines = new ArrayList<>();
         try {
             for (Map<String, String> t : store.activeFor(user)) {
+                // F6: this user is back, so a "both offline" timer no longer applies.
+                if (!nz(t.get("both_off_since")).isEmpty()) store.clearBothOffline(nz(t.get("id")));
                 lines.add(myTransferLine(t));
             }
         } catch (Exception e) {
