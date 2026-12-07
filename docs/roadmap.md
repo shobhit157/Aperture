@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart LR
-  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ⏳] --> B4[B4 bots StatefulSet] --> D23[D2–D3 health + controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app 💡]
+  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ✅] --> B4[B4 bots StatefulSet ⏳] --> D23[D2–D3 health + controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app 💡]
 ```
 
 | # | Phase | Goal | Status | Details |
@@ -17,13 +17,13 @@ flowchart LR
 | 1 | Chat reconnect | Sessions survive drops; newest login wins; no zombies | ✅ | `docs/fixes/chat-reconnect/` |
 | 2 | Phase A | File transfer is correct and honest about failures | ✅ PR #2 | `docs/future-plans/File-transfer-improvement-plan.md` |
 | 3 | Mesh v2 | Transfer state in Redis, one event type per transfer ID, send/receive limits per client | ✅ PR #2 (scale tests in B4) | `docs/fixes/mesh-v2.md` |
-| 4 | **Phase B** | iroh-blobs: verified chunks, resume, receiver fetches | 🔄 B0, B1, B2, B3 done (PR #5, PR #6) · **D1 next**, then B4, B5 | `File-transfer-improvement-plan.md` → Phase B |
-| 5 | Dashboard | Live control plane: peers, mesh, transfers, health, safe controls, chat | ⏳ D1 next | `docs/Dashboard and User App Design/control-plane-and-user-app.md` |
+| 4 | **Phase B** | iroh-blobs: verified chunks, resume, receiver fetches | 🔄 B0, B1, B2, B3 done (PR #5, PR #6) · D1 done (PR #7) · **B4 next**, then B5 | `File-transfer-improvement-plan.md` → Phase B |
+| 5 | Dashboard | Live control plane: peers, mesh, transfers, health, safe controls, chat | 🔄 D1 ✅ (PR #7) · D2–D4 later | `docs/Dashboard and User App Design/control-plane-and-user-app.md` |
 | 6 | CI/CD | Build + test on every push | 💡 | `docs/future-plans/CI-CD_plan.md` |
 | 7 | Phase U | User app: local peer-app + browser screen, direct transfers with proof | 💡 designed | `docs/Dashboard and User App Design/control-plane-and-user-app.md` |
 
 **Order:** dashboard steps are built as soon as their data exists:
-D1 → B4 → D2–D3 → B5 → D4 → CI/CD → Phase U.
+D1 ✅ → **B4** → D2–D3 → B5 → D4 → CI/CD → Phase U.
 
 **Focus rule:** until CI/CD is done, only Phase B, Dashboard and CI/CD. Everything else is parked (see the end of this file).
 
@@ -78,11 +78,13 @@ Details: `docs/future-plans/File-transfer-improvement-plan.md` → Phase B · Co
 - [ ] **B4** tests + bots as StatefulSet with volumes and seeds; kill / restart / logout cases (`!logout`, `!login`); resume while both receive slots are busy; 20-bot scale test (also closes the Mesh v2 tests). Logout design (one StatefulSet per bot vs reverse order, logout = scale down) decided at the start of B4
 - [ ] **B5** remove META3 + one "Phase B code changes" doc
 
-## 5. Dashboard ⏳
+## 5. Dashboard 🔄
 
 Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app.md`
 
-- [ ] **D1** page + WebSocket: peers (online / offline / waiting), live mesh (offline peers faded), transfers, events, chat; transfer history counters (Redis keeps finished records only 30 s, so done/failed counts need their own store)
+- [x] **D1** page + WebSocket: KPIs, peers (online / waiting / offline), live mesh (online peers + live transfers only), transfers (needs attention · waiting for a peer · notable finished), events, chat, today by hour; history counters in Redis (Lua); fixes F1–F6 incl. "both peers left" after 5 min; tested on EC2 with 2 pods (PR #7). [Notes](fixes/PhaseD1-dashboard.md) · [Problems](problems/Phase_D1_Dashboard_Problems_30nov2026.md)
+- [ ] **Redis persistence** (volume + `appendonly yes`): history is lost when EC2 stops (with D2)
+- [ ] Many live transfers + history at scale: group by pair, live list, history table, per-transfer stage bar, storage tiers → `docs/future-plans/Dashboard-scale-and-history.md`
 - [ ] **D2** P2P health + server health (+ Grafana link)
 - [ ] **D3** (after B4) controls: log bots out/in, scale (RBAC, least privilege), test transfer with file name + size (random content, "same file again" option), admin chat with bots
 - [ ] **D4** polish: phone width, dark mode, empty states, errors
@@ -173,6 +175,12 @@ Done side track: why bots use the relay (same public IP, no hairpin NAT) → exp
 **Next project after Aperture:** Island mode, a region that loses internet works as its own local network (kept in the `decentralization` repo).
 
 ---
+
+## How to use this file
+
+- Start each session here: pick the first unchecked item.
+- New idea → add it to **Parked** with details in its own doc (unless it belongs to the current phase).
+- Finished → tick it, update the status icon, link the evidence.
 
 ## How to use this file
 
