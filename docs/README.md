@@ -1,8 +1,8 @@
 # 📚 Aperture Docs
 
-![docs](https://img.shields.io/badge/docs-62_files-blue)
-![phase](https://img.shields.io/badge/B3_·_Java_uses_blobs-done-brightgreen)
-![next](https://img.shields.io/badge/next-D1_·_Dashboard-purple)
+![docs](https://img.shields.io/badge/docs-67_files-blue)
+![phase](https://img.shields.io/badge/D1_·_Dashboard-done-brightgreen)
+![next](https://img.shields.io/badge/next-B4_·_bots_StatefulSet-purple)
 ![data plane](https://img.shields.io/badge/data_plane-Rust_+_Iroh-b7410e)
 ![control plane](https://img.shields.io/badge/control_plane-Java_+_Redis-5382a1)
 
@@ -38,7 +38,7 @@ flowchart LR
 | 🔧 `fixes/` | How problems were solved | ![done](https://img.shields.io/badge/-done-brightgreen) |
 | 💡 `ideas/` | Ideas raised during work, waiting for a phase | ![idea](https://img.shields.io/badge/-idea-yellowgreen) |
 | 🚀 `future-plans/` | Designed, not built yet | ![planned](https://img.shields.io/badge/-planned-lightgrey) |
-| 📱 `Dashboard and User App Design/` | Dashboard (next) + user app (Phase U) | ![next](https://img.shields.io/badge/-dashboard_next-purple) |
+| 📱 `Dashboard and User App Design/` | Dashboard (D1 done, D2–D4 later) + user app (Phase U) | ![in progress](https://img.shields.io/badge/-dashboard_in_progress-yellow) |
 | 🧪 `Experiments/` | Spikes and visual demos | ![spike](https://img.shields.io/badge/-spike-orange) |
 | 🎓 `learning-notes/` | Ideas behind the project | ![notes](https://img.shields.io/badge/-notes-teal) |
 
@@ -88,6 +88,7 @@ flowchart LR
 | [slow-transfers.md](problems/slow-transfers.md) | Slower-than-expected transfers |
 | [peer-app-authentication-failed.md](problems/peer-app-authentication-failed.md) | "authentication failed" errors in peer-app |
 | [transfer-state-vs-mesh-state.md](problems/transfer-state-vs-mesh-state.md) | Mesh showing something different from the real transfer |
+| [Phase_D1_Dashboard_Problems_30nov2026.md](problems/Phase_D1_Dashboard_Problems_30nov2026.md) | D1: transfers failing because the ISP blocked Iroh's DNS (Issue 1) + dashboard issues 2–10 and the 7 Dec test notes |
 
 > [!IMPORTANT]
 > 🧾 **Evidence lives in [`problems/evidence/`](problems/evidence/).** Raw before/after logs for fixes A1–A4, bug 10 and mesh v2 S1. Every fix should point to its proof.
@@ -105,6 +106,7 @@ flowchart LR
 | [mesh-v2.md](fixes/mesh-v2.md) | Live transfer tracking + client limits |
 | [PhaseB3c-restart-sync-plan.md](fixes/PhaseB3c-restart-sync-plan.md) | B3c: after a restart, client, peer-app and server agree (resume / clean up / report failed) + test results |
 | [PhaseB3d-cleanup.md](fixes/PhaseB3d-cleanup.md) | B3d: first-try fix, locked state, clearer messages, startup watchdog, give-up, surviving server outages, mesh offline view + EC2 test results and known issues |
+| [PhaseD1-dashboard.md](fixes/PhaseD1-dashboard.md) | D1: live dashboard (page + WebSocket, Redis history counters), fixes F1–F6 incl. "both peers left", EC2 test results |
 
 ---
 
@@ -131,6 +133,7 @@ flowchart LR
 | [self-hosted-relay-plan.md](future-plans/self-hosted-relay-plan.md) | Our own Iroh relay |
 | [dht-future-plan.md](future-plans/dht-future-plan.md) | DHT discovery alongside DNS |
 | [Kademlia-DHT-id-space-mesh.md](future-plans/Kademlia-DHT-id-space-mesh.md) | ID-space view of the mesh |
+| [MeshSat-lessons.md](future-plans/Satellite-routing%20-MeshSat/MeshSat-lessons.md) | What to borrow from MeshSat (LoRa + satellite gateway) for Aperture and island mode |
 
 ### 🕸️ Mesh & dashboard
 | File | Plan |
@@ -138,6 +141,7 @@ flowchart LR
 | [mesh-evolution-plan.md](future-plans/mesh-evolution-plan.md) | Mesh view from 20 bots to 1000+ users |
 | [Mesh-3D-view-plan.md](future-plans/Mesh-3D-view-plan.md) | 3D layered mesh view |
 | [Aperture-Dashboard.md](future-plans/Aperture-Dashboard.md) | Earlier dashboard plan |
+| [Dashboard-scale-and-history.md](future-plans/Dashboard-scale-and-history.md) | Many live transfers, history at scale, per-transfer stage bar, storage tiers, data ownership + consent |
 
 ### ⚙️ DevOps & learning paths
 | File | Plan |
@@ -152,13 +156,13 @@ flowchart LR
 ## 📱 Dashboard & User App Design
 
 > [!IMPORTANT]
-> 🚦 **B3 is done, so the dashboard is next.** It's built in steps, mixed in with the rest of Phase B:
+> 🚦 **D1 is done (PR #7), so B4 is next.** The dashboard is built in steps, mixed in with the rest of Phase B:
 >
-> ~~B3~~ ✅ → **D1** → B4 → **D2–D3** → B5 → **D4** → CI/CD → **Phase U** (user app)
+> ~~B3~~ ✅ → ~~D1~~ ✅ → **B4** → **D2–D3** → B5 → **D4** → CI/CD → **Phase U** (user app)
 
 ```mermaid
 flowchart LR
-    B3["✅ B3<br/>Java uses blobs"] --> D1["📊 D1<br/>Dashboard"]
+    B3["✅ B3<br/>Java uses blobs"] --> D1["✅ D1<br/>Dashboard"]
     D1 --> B4["B4"]
     B4 --> D23["📊 D2–D3<br/>Dashboard"]
     D23 --> B5["B5"]
@@ -167,7 +171,7 @@ flowchart LR
     CI --> U["📱 Phase U<br/>User app"]
 
     style B3 fill:#27ae60,color:#fff
-    style D1 fill:#8e44ad,color:#fff
+    style D1 fill:#27ae60,color:#fff
     style D23 fill:#8e44ad,color:#fff
     style D4 fill:#8e44ad,color:#fff
     style U fill:#2980b9,color:#fff
@@ -175,7 +179,7 @@ flowchart LR
 
 | Part | When | Status |
 |---|---|---|
-| 📊 Dashboard (control plane) | D1 → D4, starting now | ![next](https://img.shields.io/badge/-next_up-purple) |
+| 📊 Dashboard (control plane) | D1 ✅ · D2–D3 after B4 · D4 later | ![in progress](https://img.shields.io/badge/-in_progress-yellow) |
 | 📱 User app | Phase U, after CI/CD | ![design](https://img.shields.io/badge/-design_only-lightgrey) |
 
 | File | What it covers |
@@ -187,7 +191,7 @@ flowchart LR
 | [Aperture-Dashboard.md](future-plans/Aperture-Dashboard.md) | 📋 Earlier dashboard plan (in future-plans) |
 
 > [!NOTE]
-> 📊 **For D1:** finished transfer records stay in Redis only 30 s, so the dashboard's done / failed history needs its own counters (see [PhaseB3d-cleanup.md](fixes/PhaseB3d-cleanup.md) → Known issues).
+> 📊 **D1 done:** the dashboard keeps its own history counters in Redis (see [PhaseD1-dashboard.md](fixes/PhaseD1-dashboard.md)). Next for the dashboard: Redis persistence, then scale and history → [Dashboard-scale-and-history.md](future-plans/Dashboard-scale-and-history.md).
 
 ---
 
