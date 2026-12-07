@@ -190,3 +190,45 @@ Dashboard after the transfer:
 - [ ] Show `PEER_REJECTED` (now hidden by the client's quiet list) so allow-list problems are visible.
 - [ ] Document the debug command for admins: `RUST_LOG=iroh=debug,iroh_blobs=debug … | tee file.log`.
 - [ ] Testing rule: each test user runs from its **own folder**; only type `/send` in the sender's window.
+
+
+---
+
+## Issues 2–10: found in the first EC2 test (1 Dec) — ✅ fixed or moved
+
+> [!TIP]
+> All fixes were tested on EC2 on 7 Dec 2026 (2 pods, admin and admin2 on different pods).
+> Details of each fix: [PhaseD1-dashboard.md](../fixes/PhaseD1-dashboard.md#6-fixes-after-the-first-ec2-test-f1f6)
+
+| # | What we saw | Status | Fix |
+|---|---|---|---|
+| 2 | admin sometimes shown offline on the mesh | ✅ not seen again | **F5**: covered by F1 (mesh draws only peers the server lists as online/waiting); watched in all tests |
+| 3 | waiting transfers drawn as lines on the mesh | ✅ fixed | **F1**: mesh shows only live transfers; waiting ones go to the new **"Waiting for a peer"** section |
+| 4 | transfer labels hidden behind the server circle | ✅ fixed | **F1**: draw order server → lines → peers → labels |
+| 5 | no way to cancel a transfer | ➡️ B4 | `/cancel` command |
+| 6 | "waiting for sender (27 min)", "(26 min)"… once a minute | ✅ fixed | **F2**: Lua returns PAUSED (5) only for the first `waiting` of a pause |
+| 7 | "resumed at 0%" | ✅ fixed | **F3**: % only when above 0 |
+| 8 | a 30 MiB file shown as 31 MB | ✅ fixed | **F4**: 1 MB = 1,048,576 bytes, big = 1 GiB (server + page) |
+| 9 | a user can send a file to themselves | ➡️ B4 | send-to-self check |
+| 10 | no easy way to see Iroh's debug output | ➡️ B4 | document the debug command; show `PEER_REJECTED` |
+
+**New rule added (F6):** when **both** peers are offline, the transfer fails after `BOTH_OFFLINE_GRACE_SECS`
+(default 5 min) with **"both peers left"**, instead of waiting the full 30 min. Tested: fail, client cleanup on return
+(`removed: no longer active on the server`), and timer cancelled when one peer comes back in time.
+
+---
+
+## Notes from the 7 Dec tests (open)
+
+> [!WARNING]
+> **Redis has no persistence.** After stopping and starting EC2, the history was empty ("none in the last 0 finished").
+> All counters, history and events live only in memory. → **D2:** volume + `appendonly yes` in `k8s-redis.yaml`.
+
+- [ ] **Own join echoed:** each client prints its **own** `>>> <name> joined the chat`. Cosmetic. → B4
+- [ ] **Early "resumed":** when only the **receiver** comes back while the sender is still offline, the dashboard shows
+      "resumed at 33%", then "waiting for sender" a minute later. Cosmetic. → B4
+- [ ] **Retry hiccup at start:** sometimes `retrying 1/3` right after `fetching`, before any path is found; it then connects
+      by itself. Watch whether it happens often. → B4
+- [ ] **Event order:** "both peers offline" can appear before "receiver left" (when the sender left first). Correct, just unusual.
+- [ ] **Scale:** many live transfers and a long history need a better view →
+      [Dashboard-scale-and-history.md](../future-plans/Dashboard-scale-and-history.md)
