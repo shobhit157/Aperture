@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aperture Dashboard</title>
+<style>
+  /* D1: one page, no libraries. Always dark (black background), like mesh.html. */
+  :root {
+    color-scheme: dark;
+    --bg: #000000; --card: #121418; --line: #262a31; --soft: #1b1e24;
+    --text: #e3e7ee; --muted: #9aa3b5; --faint: #6b7385;
+    --direct: #5b9cff; --relay: #f5a623; --retrying: #facc15; --waiting: #a78bfa;
+    --done: #3ecf8e; --failed: #ff6b6b; --online: #3ecf8e; --server: #8a93a6;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px; }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  #status { font-size: 12px; padding: 2px 10px; border-radius: 10px; background: var(--soft); color: var(--muted); }
+  #status.ok { color: var(--done); }
+  #status.bad { color: var(--failed); }
+  #updated { font-size: 12px; color: var(--faint); margin-left: auto; }
+  #banner { margin: 0 16px 10px; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+            background: var(--soft); color: var(--failed); border: 1px solid var(--line); }
+  main { display: grid; gap: 12px; padding: 0 16px 24px; }
+  .row { display: grid; gap: 12px; }
+  .row.top { grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr); }
+  .row.mid { grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); }
+  @media (max-width: 900px) { .row.top, .row.mid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .card h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+             margin: 0; font-weight: 600; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .hint { font-size: 12px; color: var(--faint); }
+  .empty { color: var(--faint); font-size: 13px; padding: 4px 0; }
+  .pill { font-size: 11px; padding: 1px 9px; border-radius: 999px; white-space: nowrap; background: var(--soft); }
+  .mono { font-family: var(--mono); }
+
+  /* 6b: KPI tiles */
+  #kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .kpi .k { font-size: 12px; color: var(--muted); }
+  .kpi .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .kpi .s { font-size: 12px; color: var(--faint); }
+  .kpi.later .v { color: var(--faint); }
+
+  /* 6c: peers */
+  .peer { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--soft); }
+  .peer:last-child { border-bottom: 0; }
+  .peer .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peer .kind { font-size: 11px; color: var(--faint); }
+  .peer.off .name { color: var(--faint); }
+  .more { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  #peers { max-height: 520px; overflow-y: auto; padding-right: 6px; }
+
+  /* 6d: mesh */
+  #mesh { width: 100%; height: auto; display: block; }
+  #mesh text { fill: var(--text); font-size: 13px; }
+  #mesh .lbl { fill: var(--muted); font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; }
+
+  /* 6e: transfers */
+  .sec { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 12px 0 4px; }
+  .sec:first-of-type { margin-top: 0; }
+  .tr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0;
+        border-bottom: 1px solid var(--soft); font-size: 13px; }
+  .tr:last-child { border-bottom: 0; }
+  .tr .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 6f: events */
+  .seg { display: inline-flex; }
+  .seg button { font: inherit; font-size: 12px; padding: 3px 12px; cursor: pointer;
+                border: 1px solid var(--line); background: var(--card); color: var(--text); margin-left: -1px; }
+  .seg button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 8px 8px 0; }
+  .seg button.on { background: var(--direct); border-color: var(--direct); color: #fff; }
+  #events { font: 12.5px/1.8 var(--mono); max-height: 360px; overflow-y: auto; padding-right: 6px; }
+  #events .t, #chat .t { color: var(--faint); margin-right: 8px; }
+  #events div { overflow-wrap: anywhere; }
+
+  /* 6g: chat + today by hour */
+  #chat { height: 260px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
+  #chat .who { color: var(--direct); }
+  #chat .sys { color: var(--faint); }
+  #hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; align-items: end; height: 110px; }
+  .hcol { display: flex; flex-direction: column-reverse; height: 100%; }
+  .hcol i { display: block; width: 100%; }
+  .hscroll { overflow-x: auto; }
+  .hscroll > div { min-width: 640px; }
+  #hlab { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px;
+          font: 10px var(--mono); color: var(--faint); text-align: center; margin-top: 4px; }
+
+  /* state colours (text) */
+  .c-direct { color: var(--direct); } .c-relay { color: var(--relay); } .c-retrying { color: var(--retrying); }
+  .c-waiting { color: var(--waiting); } .c-done { color: var(--done); } .c-failed { color: var(--failed); }
+  .c-online { color: var(--online); } .c-muted { color: var(--faint); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Aperture Dashboard</h1>
+  <span id="status">connecting…</span>
+  <span id="updated"></span>
+</header>
+<div id="banner" hidden>Disconnected: the numbers below may be out of date. Reconnecting…</div>
+
+<main>
+  <section id="kpis"></section>
+
+  <div class="row top">
+    <section class="card">
+      <div class="head"><h2>Peers</h2><span class="hint" id="peersHint"></span></div>
+      <div id="peers"><div class="empty">waiting for data…</div></div>
+    </section>
+    <section class="card">
+      <div class="head"><h2>Live mesh · all users</h2><span class="hint" id="meshHint"></span></div>
+      <svg id="mesh" viewBox="0 0 1000 560" aria-label="Live mesh of all users"></svg>
+      <div class="legend">
+        <span><i style="border-color:var(--direct)"></i>direct</span>
+        <span><i style="border-color:var(--relay);border-top-style:dashed"></i>relay</span>
+        <span><i style="border-color:var(--retrying);border-top-style:dotted"></i>reconnecting</span>
+        <span><i style="border-color:var(--done)"></i>done (fades)</span>
+        <span><i style="border-color:var(--failed)"></i>failed (fades)</span>
+        <span><i style="border-color:var(--server);border-top-style:dotted"></i>signaling only</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="row mid">
+    <section class="card">
+      <div class="head"><h2>Transfers</h2><span class="hint" id="trHint"></span></div>
+      <div class="sec">Needs attention</div>
+      <div id="attention"></div>
+      <div class="sec">Waiting for a peer</div>
+      <div id="waitingList"></div>
+      <div class="sec">Notable finished (≥ 1 GB or resumed)</div>
+      <div id="notable"></div>
+    </section>
+    <section class="card">
+      <div class="head"><h2>Chat</h2><span class="hint">read only · live</span></div>
+      <div id="chat"><div class="empty">no messages since this page opened</div></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="head">
+      <h2>Recent events</h2>
+      <span class="seg"><button id="fImp" class="on">Important</button><button id="fAll">All</button></span>
+    </div>
+    <div id="events"><div class="empty">no events yet</div></div>
+    <div class="more" id="evMore"></div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Today by hour</h2><span class="hint" id="hoursHint"></span></div>
+    <div class="hscroll"><div>
+      <div id="hours"></div>
+      <div id="hlab"></div>
+    </div></div>
+    <div class="legend">
+      <span><i style="border-color:var(--done);border-top-width:8px"></i>done</span>
+      <span><i style="border-color:var(--failed);border-top-width:8px"></i>failed</span>
+    </div>
+  </section>
+</main>
+
+<script>
+/*
+ * D1 dashboard. Listens to MeshEventServer (same WebSocket as mesh.html):
+ *   snapshot / update  -> transfers (mesh lines, needs attention)
+ *   hello              -> everything once, when the page opens
+ *   peers / stats / finished -> every 2 s
+ *   event              -> one event as it happens (join, leave, chat, transfer)
+ * The page only listens; it never sends anything.
+ */
+const WS_PORT = new URLSearchParams(location.search).get('ws') || '30001';
+const KEEP_FINISHED_MS = 10000;   // done/failed lines stay on the mesh this long
+const BIG_BYTES = 1073741824;     // F4: "notable" = 1 GB (1024³ bytes), same as the server
+const MAX_EVENTS = 100, MAX_CHAT = 100, SHOW_EVENTS = 100, SHOW_ATTENTION = 8, SHOW_NOTABLE = 8;
+
+// One place for everything the page knows.
+const S = {
+  open: false, everOpen: false, lastMsg: 0,
+  transfers: new Map(),           // id -> transfer (from snapshot / update)
+  peers: null, stats: null, finished: [],
+  eventsImp: [], eventsAll: [],   // newest first
+  chat: [],                       // oldest first (like a chat window)
+  features: [], filter: 'imp',
+};
+
+// ---------------- helpers ----------------
+const $ = (id) => document.getElementById(id);
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// Pod names like dummy-client-5d67c85d89-g728b -> dummy-client-g728b (same as mesh.html)
+function shortName(n) {
+  const m = /^(.*)-[a-z0-9]{8,10}-([a-z0-9]{5})$/.exec(n || '');
+  return m ? m[1] + '-' + m[2] : (n || '?');
+}
+const shortId = (id) => String(id || '').slice(0, 6);
+// The same shortening inside a sentence (event texts carry full pod names).
+const shortText = (s) => String(s || '').replace(/([a-z0-9-]+)-[a-z0-9]{8,10}-([a-z0-9]{5})\b/g, '$1-$2');
+const fmtNum = (n) => (n == null ? '—' : Number(n).toLocaleString());
+// F4: 1 KB = 1024 bytes, 1 MB = 1024 KB, 1 GB = 1024 MB (same as the server).
+function fmtBytes(b) {
+  if (!b) return '';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
+  if (b >= 1048576) return Math.round(b / 1048576) + ' MB';
+  if (b >= 1024) return Math.round(b / 1024) + ' KB';
+  return b + ' B';
+}
+function fmtDur(ms) {
+  const s = Math.max(1, Math.round((ms || 0) / 1000));
+  return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+}
+function fmtTime(ms) {
+  return new Date(ms || Date.now()).toLocaleTimeString([], { hour12: false });
+}
+function pushCapped(list, item, max, front) {
+  if (front) { list.unshift(item); if (list.length > max) list.pop(); }
+  else { list.push(item); if (list.length > max) list.shift(); }
+}
+
+// ---------------- 6a: connection ----------------
+let ws, retryMs = 1000;
+function connect() {
+  ws = new WebSocket('ws://' + (location.hostname || 'localhost') + ':' + WS_PORT);
+  ws.onopen = () => { S.open = S.everOpen = true; retryMs = 1000; renderStatus(); };
+  ws.onclose = () => {
+    S.open = false; renderStatus();
+    setTimeout(connect, retryMs);
+    retryMs = Math.min(retryMs * 2, 15000);
+  };
+  ws.onerror = () => {};
+  ws.onmessage = (evt) => {
+    let msg;
+    try { msg = JSON.parse(evt.data); } catch { return; }
+    S.lastMsg = Date.now();
+    handle(msg);
+  };
+}
+
+// One message -> update the state -> redraw the panels it touches.
+function handle(msg) {
+  switch (msg.type) {
+    case 'snapshot': {
+      const now = Date.now();
+      const seen = new Set();
+      for (const t of msg.transfers || []) { seen.add(t.id); keepTransfer(t, now); }
+      // Gone from Redis and not finished here: drop it.
+      for (const [id, t] of S.transfers) if (!seen.has(id) && !t.finishedAt) S.transfers.delete(id);
+      renderMesh(); renderTransfers();
+      break;
+    }
+    case 'update':
+      if (msg.transfer) keepTransfer(msg.transfer, Date.now());
+      renderMesh(); renderTransfers();
+      break;
+    case 'hello':
+      S.features = msg.features || [];
+      S.peers = msg.peers; S.stats = msg.stats; S.finished = msg.finished || [];
+      S.eventsImp = (msg.events && msg.events.important) || [];
+      S.eventsAll = (msg.events && msg.events.all) || [];
+      // Joins / leaves are stored, so the chat panel can show them after a reload (oldest first).
+      S.chat = S.eventsAll.filter(e => e.kind === 'join' || e.kind === 'leave').slice(0, MAX_CHAT).reverse();
+      renderAll();
+      break;
+    case 'peers': S.peers = msg.peers; renderKpis(); renderPeers(); renderMesh(); break;
+    case 'stats': S.stats = msg.stats; renderKpis(); renderHours(); break;
+    case 'finished': S.finished = msg.finished || []; renderTransfers(); break;
+    case 'event': if (msg.event) addEvent(msg.event); break;
+    default: break; // unknown types are ignored, so the server can add new ones safely
+  }
+  renderStatus();
+}
+
+function keepTransfer(t, now) {
+  const old = S.transfers.get(t.id);
+  const final = t.state === 'done' || t.state === 'failed';
+  S.transfers.set(t.id, { ...t, seenAt: now, finishedAt: final ? (old && old.finishedAt) || now : 0 });
+}
+
+function addEvent(e) {
+  if (e.kind === 'chat' || e.kind === 'join' || e.kind === 'leave') {
+    pushCapped(S.chat, e, MAX_CHAT, false);
+    renderChat();
+    if (e.kind === 'chat') return; // chat is live only: not in the events list
+  }
+  pushCapped(S.eventsAll, e, MAX_EVENTS, true);
+  if (e.level === 'important') pushCapped(S.eventsImp, e, MAX_EVENTS, true);
+  renderEvents();
+}
+
+function renderStatus() {
+  const st = $('status');
+  if (S.open) { st.textContent = 'live'; st.className = 'ok'; }
+  else { st.textContent = S.everOpen ? 'reconnecting…' : 'connecting…'; st.className = 'bad'; }
+  $('banner').hidden = S.open || !S.everOpen;
+  $('updated').textContent = S.lastMsg ? 'last update ' + fmtTime(S.lastMsg) : '';
+}
+
+function renderAll() {
+  renderKpis(); renderPeers(); renderMesh(); renderTransfers();
+  renderEvents(); renderChat(); renderHours();
+}
+
+// ---------------- 6b: KPI tiles ----------------
+function renderKpis() {
+  const st = S.stats || {}, on = st.online || {}, ac = st.active || {}, td = st.today || {}, dr = st.direct || {};
+  const tiles = [
+    { k: 'Users online', v: fmtNum(on.total), s: on.total == null ? '' :
+        on.admins + ' admins · ' + on.bots + ' bots' + (on.users ? ' · ' + on.users + ' users' : '') },
+    { k: 'Active transfers', v: fmtNum(ac.total), s: ac.total == null ? '' :
+        ac.moving + ' moving · ' + ac.retrying + ' retrying · ' + ac.waiting + ' waiting' },
+    { k: 'Direct rate', v: dr.pct == null ? '—' : dr.pct + '%', cls: 'c-direct',
+      s: dr.done ? 'last 100 · ' + dr.direct + ' direct · ' + dr.relay + ' relay' : 'last 100 · no done transfers yet' },
+    { k: 'Resumed today', v: fmtNum(td.resumed), cls: 'c-waiting',
+      s: 'survived a drop' + (st.resumed_bytes == null ? '' : ' · ' + fmtBytes(st.resumed_bytes) + ' not re-sent') },
+    { k: 'Failed today', v: fmtNum(td.failed), cls: 'c-failed', s: td.failed == null ? '' :
+        td.expired + ' expired · ' + td.peer_left + ' peer left' + (td.other ? ' · ' + td.other + ' other' : '') },
+    { k: 'Signaling pods', v: st.pods == null ? '—' : fmtNum(st.pods), later: st.pods == null,
+      s: st.pods == null ? 'coming in D2' : '' },
+  ];
+  $('kpis').innerHTML = tiles.map(t =>
+    '<div class="kpi' + (t.later ? ' later' : '') + '"><div class="k">' + esc(t.k) + '</div>' +
+    '<div class="v ' + (t.cls || '') + '">' + esc(t.v) + '</div>' +
+    '<div class="s">' + esc(t.s) + '</div></div>').join('');
+}
+
+// ---------------- 6c: peers ----------------
+const PEER_PILL = {
+  online: ['online', 'c-online'],
+  waiting: ['waiting', 'c-waiting'],
+  offline_waited: ['offline · others waiting', 'c-muted'],
+};
+function renderPeers() {
+  const p = S.peers;
+  if (!p) { $('peers').innerHTML = '<div class="empty">waiting for data…</div>'; $('peersHint').textContent = ''; return; }
+  $('peersHint').textContent = fmtNum(p.total) + ' online' +
+    (p.offline_waited ? ' · ' + p.offline_waited + ' waited for' : '');
+  if (!p.list.length) { $('peers').innerHTML = '<div class="empty">nobody online</div>'; return; }
+  $('peers').innerHTML = p.list.map(x => {
+    // Unknown states (e.g. B4's logged_out) show as plain grey text.
+    const [label, cls] = PEER_PILL[x.state] || [x.state, 'c-muted'];
+    const extra = x.waiting > 1 ? ' (' + x.waiting + ')' : '';
+    return '<div class="peer' + (x.state === 'offline_waited' ? ' off' : '') + '" title="' +
+      esc(x.name + (x.pod ? ' · server ' + x.pod : '')) + '">' +
+      '<span class="name">' + esc(shortName(x.name)) + '</span>' +
+      (x.kind !== 'user' ? '<span class="kind">' + esc(x.kind) + '</span>' : '') +
+      '<span class="pill ' + cls + '">' + esc(label + extra) + '</span></div>';
+  }).join('') + (p.more ? '<div class="more">+ ' + fmtNum(p.more) + ' more</div>' : '');
+}
+
+// ---------------- 6d: live mesh ----------------
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+// How a transfer line looks: colour variable + dash pattern + label.
+function lineStyle(t, now) {
+  if (t.state === 'failed') return { c: 'var(--failed)', d: '', lbl: 'failed' };
+  if (t.state === 'done') return { c: 'var(--done)', d: '', lbl: 'done' };
+  if (t.state === 'waiting') {
+    const min = Math.max(1, Math.round((t.wait_left_ms - (now - t.seenAt)) / 60000));
+    return { c: 'var(--waiting)', d: '8 6', lbl: (t.wait_for === 'receiver' ? 'waiting for receiver' : 'waiting') + ' · ' + min + ' min' };
+  }
+  if (t.state === 'retrying') return { c: 'var(--retrying)', d: '2 5', lbl: 'retry ' + (t.retry || '') };
+  if (!t.path) return { c: 'var(--server)', d: '2 5', lbl: 'starting' };
+  if (t.path === 'relay') return { c: 'var(--relay)', d: '8 6', lbl: t.pct + '% relay' };
+  return { c: 'var(--direct)', d: '', lbl: t.pct + '%' };
+}
+// F1: is this peer online right now? ("waiting" = online, but has a paused transfer)
+function isOnline(name) {
+  const x = ((S.peers && S.peers.list) || []).find(p => p.name === name);
+  return !!x && (x.state === 'online' || x.state === 'waiting');
+}
+// F1: sort transfers into the groups the panels use.
+//   live     = moving or retrying, plus done/failed still fading (drawn on the mesh)
+//   waiting  = paused, waiting for a peer (NOT drawn on the mesh)
+//   retrying = for "Needs attention"
+function groupTransfers(now) {
+  const g = { live: [], waiting: [], retrying: [] };
+  for (const t of S.transfers.values()) {
+    if (t.finishedAt) { if (now - t.finishedAt <= KEEP_FINISHED_MS) g.live.push(t); continue; }
+    if (t.state === 'waiting') { g.waiting.push(t); continue; }
+    if (t.state === 'retrying') g.retrying.push(t);
+    g.live.push(t);
+  }
+  return g;
+}
+function renderMesh() {
+  const svg = $('mesh'), now = Date.now();
+  for (const [id, t] of S.transfers) {
+    if (t.finishedAt && now - t.finishedAt > KEEP_FINISHED_MS) S.transfers.delete(id);
+  }
+  // F1: online peers only (no offline / "offline_waited" peers on the mesh).
+  const info = new Map();
+  for (const x of (S.peers && S.peers.list) || []) if (isOnline(x.name)) info.set(x.name, x);
+  const names = [...info.keys()].sort();
+  const cx = 500, cy = 280;
+  const r = names.length > 1 ? Math.min(230, 90 + names.length * 16) : 160;
+  const pos = new Map();
+  names.forEach((n, i) => {
+    const a = (2 * Math.PI * i) / Math.max(1, names.length) - Math.PI / 2;
+    pos.set(n, { x: cx + r * Math.cos(a), y: cy + r * 0.92 * Math.sin(a) });
+  });
+  const showLabels = names.length <= 30;
+
+  svg.replaceChildren();
+  // 1. Signaling lines: server -> every online peer.
+  for (const n of names) {
+    const p = pos.get(n);
+    svgEl('line', { x1: cx, y1: cy, x2: p.x, y2: p.y, stroke: 'var(--server)', 'stroke-width': 1,
+      'stroke-dasharray': '2 5', opacity: .55 }, svg);
+  }
+  // 2. Server in the middle (F1: drawn BEFORE transfer lines and labels).
+  svgEl('circle', { cx, cy, r: 30, fill: 'var(--soft)', stroke: 'var(--server)', 'stroke-width': 1.5 }, svg);
+  svgEl('text', { x: cx, y: cy + 4, 'text-anchor': 'middle', class: 'lbl' }, svg).textContent = 'server';
+  // 3. Transfer lines (F1: live transfers only). Curved, so two transfers between the same pair don't overlap.
+  const labels = [];
+  let drawn = 0;
+  const pairCount = new Map();
+  for (const t of groupTransfers(now).live) {
+    const a = pos.get(t.from), b = pos.get(t.to);
+    if (!a || !b) continue;
+    drawn++;
+    const key = [t.from, t.to].sort().join('|');
+    const k = pairCount.get(key) || 0; pairCount.set(key, k + 1);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+    // Bend with the distance, so a line between opposite peers curves around the server.
+    const bend = (len * 0.35 + k * 30) * (t.from < t.to ? 1 : -1);
+    const qx = mx - (dy / len) * bend, qy = my + (dx / len) * bend;
+    const s = lineStyle(t, now);
+    const fade = t.finishedAt ? Math.max(.15, 1 - (now - t.finishedAt) / KEEP_FINISHED_MS) : 1;
+    svgEl('path', { d: 'M' + a.x + ' ' + a.y + ' Q' + qx + ' ' + qy + ' ' + b.x + ' ' + b.y,
+      fill: 'none', stroke: s.c, 'stroke-width': 3, 'stroke-dasharray': s.d, opacity: fade }, svg);
+    labels.push({ x: (a.x + 2 * qx + b.x) / 4, y: (a.y + 2 * qy + b.y) / 4, s, fade });
+  }
+  // 4. Peers.
+  for (const n of names) {
+    const x = info.get(n), p = pos.get(n);
+    const col = x.state === 'waiting' ? 'var(--waiting)' : 'var(--online)';
+    const c = svgEl('circle', { cx: p.x, cy: p.y, r: 16, fill: 'var(--card)', stroke: col, 'stroke-width': 2.5 }, svg);
+    svgEl('title', {}, c).textContent = n;
+    if (showLabels) {
+      const below = p.y > cy;
+      svgEl('text', { x: p.x, y: below ? p.y + 34 : p.y - 24, 'text-anchor': 'middle' }, svg).textContent = shortName(n);
+    }
+  }
+  // 5. Transfer labels LAST, so nothing covers them.
+  for (const L of labels) {
+    const w = 12 + L.s.lbl.length * 7;
+    svgEl('rect', { x: L.x - w / 2, y: L.y - 11, width: w, height: 22, rx: 11, fill: 'var(--card)',
+      stroke: L.s.c, opacity: L.fade }, svg);
+    const tx = svgEl('text', { x: L.x, y: L.y + 4, 'text-anchor': 'middle', class: 'lbl', opacity: L.fade }, svg);
+    tx.textContent = L.s.lbl;
+  }
+  if (!names.length) {
+    svgEl('text', { x: cx, y: cy + 60, 'text-anchor': 'middle', class: 'lbl' }, svg).textContent = 'nobody online';
+  }
+  const more = S.peers && S.peers.more ? ' · showing ' + names.length + ' (list capped)' : '';
+  $('meshHint').textContent = drawn + ' transfer line' + (drawn === 1 ? '' : 's') + more;
+}
+
+// ---------------- 6e: transfers ----------------
+function renderTransfers() {
+  const now = Date.now();
+  const g = groupTransfers(now);
+  const tr = (r) => '<div class="tr"><span class="what" title="' + esc(r.what) + '">' + esc(r.what) +
+    '</span><span class="pill ' + r.cls + '">' + esc(r.tag) + '</span></div>';
+
+  // F1 · Needs attention: retrying transfers, then failures from the last 15 min.
+  const rows = [];
+  for (const t of g.retrying) {
+    rows.push({ what: shortId(t.id) + ' · ' + shortName(t.from) + ' → ' + shortName(t.to) + ' · ' + t.pct + '%',
+      tag: lineStyle(t, now).lbl, cls: 'c-retrying' });
+  }
+  for (const f of S.finished) {
+    if (f.result !== 'failed' || now - f.finished_at > 15 * 60000) continue;
+    rows.push({ what: shortId(f.id) + ' · ' + shortName(f.from) + ' → ' + shortName(f.to) +
+      (f.size ? ' · ' + fmtBytes(f.size) : ''), tag: f.kind === 'peer_left' ? 'peer left' : (f.kind || 'failed'), cls: 'c-failed' });
+  }
+  $('attention').innerHTML = rows.length
+    ? rows.slice(0, SHOW_ATTENTION).map(tr).join('') +
+      (rows.length > SHOW_ATTENTION ? '<div class="more">+ ' + (rows.length - SHOW_ATTENTION) + ' more</div>' : '')
+    : '<div class="empty">nothing needs attention</div>';
+
+  // F1 · Waiting for a peer: who is offline + minutes left (or "both offline").
+  const wrows = g.waiting.map(t => {
+    const fromOn = isOnline(t.from), toOn = isOnline(t.to);
+    const both = !fromOn && !toOn;
+    const who = both ? 'both offline'
+      : (t.wait_for === 'receiver' ? shortName(t.to) : shortName(t.from)) + ' offline';
+    const min = Math.max(1, Math.round((t.wait_left_ms - (now - t.seenAt)) / 60000));
+    return { what: shortId(t.id) + ' · ' + shortName(t.from) + ' → ' + shortName(t.to) + ' · ' + t.pct + '% · ' + who,
+      tag: both ? 'both offline · cancels within 5 min' : min + ' min left', cls: both ? 'c-failed' : 'c-waiting' };
+  });
+  $('waitingList').innerHTML = wrows.length
+    ? wrows.slice(0, SHOW_ATTENTION).map(tr).join('') +
+      (wrows.length > SHOW_ATTENTION ? '<div class="more">+ ' + (wrows.length - SHOW_ATTENTION) + ' more</div>' : '')
+    : '<div class="empty">nobody is waiting</div>';
+
+  const moving = g.live.filter(t => !t.finishedAt && t.state !== 'retrying').length;
+  $('trHint').textContent = moving + ' moving (see mesh) · ' + g.waiting.length + ' waiting';
+
+  // Notable finished: big or survived a drop.
+  const notable = S.finished.filter(f => f.result === 'done' && (f.size >= BIG_BYTES || f.pauses > 0));
+  $('notable').innerHTML = notable.length
+    ? notable.slice(0, SHOW_NOTABLE).map(f => tr({
+        what: (f.name ? f.name + ' · ' : '') + shortName(f.from) + ' → ' + shortName(f.to) +
+          (f.size ? ' · ' + fmtBytes(f.size) : '') + (f.path ? ' · ' + f.path : '') + ' · ' + fmtDur(f.duration_ms),
+        tag: f.pauses > 0 ? 'resumed · paused ' + f.pauses + '×' : 'done', cls: f.pauses > 0 ? 'c-waiting' : 'c-done' })).join('')
+    : '<div class="empty">none in the last ' + S.finished.length + ' finished</div>';
+}
+
+// ---------------- 6f: recent events ----------------
+const EVENT_CLASS = { done: 'c-done', failed: 'c-failed', waiting: 'c-waiting', resumed: 'c-waiting', retrying: 'c-retrying' };
+function renderEvents() {
+  const list = S.filter === 'imp' ? S.eventsImp : S.eventsAll;
+  $('events').innerHTML = list.length
+    ? list.slice(0, SHOW_EVENTS).map(e => {
+        const cls = e.kind === 'transfer' ? (EVENT_CLASS[e.state] || '') : 'c-direct';
+        return '<div><span class="t">' + esc(fmtTime(e.ts)) + '</span><span class="' + cls + '">' + esc(shortText(e.text)) + '</span></div>';
+      }).join('')
+    : '<div class="empty">' + (S.filter === 'imp' ? 'no important events yet' : 'no events yet') + '</div>';
+  $('evMore').textContent = list.length > SHOW_EVENTS ? 'showing ' + SHOW_EVENTS + ' of ' + list.length + ' kept' : '';
+}
+function setFilter(f) {
+  S.filter = f;
+  $('fImp').classList.toggle('on', f === 'imp');
+  $('fAll').classList.toggle('on', f === 'all');
+  renderEvents();
+}
+$('fImp').onclick = () => setFilter('imp');
+$('fAll').onclick = () => setFilter('all');
+
+// ---------------- 6g: chat + today by hour ----------------
+function renderChat() {
+  const box = $('chat');
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.innerHTML = S.chat.length
+    ? S.chat.map(e => '<div><span class="t">' + esc(fmtTime(e.ts).slice(0, 5)) + '</span>' +
+        (e.kind === 'chat'
+          ? '<span class="who">' + esc(shortName(e.from)) + '</span> ' + esc(e.text)
+          : '<span class="sys">' + esc(shortText(e.text)) + '</span>') + '</div>').join('')
+    : '<div class="empty">no messages since this page opened</div>';
+  if (atBottom) box.scrollTop = box.scrollHeight; // follow new lines unless you scrolled up
+}
+function renderHours() {
+  const h = S.stats && S.stats.hours, td = S.stats && S.stats.today;
+  if (!h) { $('hours').innerHTML = ''; $('hlab').innerHTML = ''; $('hoursHint').textContent = ''; return; }
+  const max = Math.max(1, ...h.done.map((d, i) => d + h.failed[i]));
+  const nowHour = new Date().getHours();
+  $('hours').innerHTML = h.done.map((d, i) =>
+    '<div class="hcol" title="' + String(i).padStart(2, '0') + ':00 · ' + d + ' done, ' + h.failed[i] + ' failed">' +
+    '<i style="height:' + (d / max * 100) + '%;background:var(--done);opacity:' + (i === nowHour ? 1 : .6) + '"></i>' +
+    '<i style="height:' + (h.failed[i] / max * 100) + '%;background:var(--failed)"></i></div>').join('');
+  $('hlab').innerHTML = h.done.map((_, i) => '<span>' + (i % 3 === 0 ? String(i).padStart(2, '0') : '') + '</span>').join('');
+  $('hoursHint').textContent = td ? td.date + ' · ' + fmtNum(td.done) + ' done · ' + fmtNum(td.failed) + ' failed' : '';
+}
+
+// ---------------- start ----------------
+renderAll();
+renderStatus();
+connect();
+// Once a second: countdowns, fading finished lines, the "last update" time.
+setInterval(() => { renderMesh(); renderTransfers(); renderStatus(); }, 1000);
+</script>
+</body>
+</html>

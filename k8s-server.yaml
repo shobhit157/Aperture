@@ -14,10 +14,11 @@ spec:
     spec:
       containers:
         - name: signaling-server
-          image: signaling-server:latest
-          imagePullPolicy: IfNotPresent
+          image: shobhit3718/signaling-server:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 5000
+            - containerPort: 5001
             - containerPort: 9090
           env:
             - name: REDIS_HOST
@@ -54,3 +55,7 @@ spec:
       port: 9090
       targetPort: 9090
       nodePort: 30090
+    - name: mesh
+      port: 5001
+      targetPort: 5001
+      nodePort: 30001

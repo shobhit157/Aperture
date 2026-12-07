@@ -24,8 +24,16 @@ public class Server {
         // Mesh v2 S3: transfer state lives in Redis, shared by all pods.
         TransferStore transferStore = new TransferStore(redisHost, redisPort);
 
+        // D1: the dashboard's events feed (shared by all pods through Redis).
+        DashboardEvents dashboardEvents = new DashboardEvents(redisHost, redisPort);
+
+        // D1: peers and numbers for the dashboard page (read-only).
+        DashboardData dashboardData = new DashboardData(redisHost, redisPort, registry);
+
         // Mesh v2 S4: the mesh page reads transfer state from Redis.
-        MeshEventServer meshEventServer = new MeshEventServer(5001, transferStore, redisHost, redisPort);
+        // D1: the same WebSocket also feeds dashboard.html.
+        MeshEventServer meshEventServer = new MeshEventServer(5001, transferStore, redisHost, redisPort,
+                dashboardData, dashboardEvents);
         meshEventServer.start();
 
         MessageStore messageStore = new MessageStore();
@@ -40,7 +48,8 @@ public class Server {
         }
 
         // Mesh v2 S3: events -> Redis, peer left, backup check, metrics.
-        TransferTracker transferTracker = new TransferTracker(transferStore, registry, prometheusServer);
+        TransferTracker transferTracker = new TransferTracker(transferStore, registry, prometheusServer,
+                dashboardEvents);
         transferTracker.startSweeper();
 
         EventBus eventBus = new EventBus();
@@ -48,6 +57,7 @@ public class Server {
         eventBus.subscribe(new ConsoleLoggerSubscriber());
         eventBus.subscribe(new MetricsSubscriber(metrics, prometheusServer));
         eventBus.subscribe(new FileStorageSubscriber());
+        eventBus.subscribe(new DashboardSubscriber(dashboardEvents));
 
         final PrometheusMetricsServer finalPrometheusServer = prometheusServer;
         ExecutorService clientPool = Executors.newCachedThreadPool();
@@ -63,6 +73,8 @@ public class Server {
             }
             registry.close();
             transferTracker.stop();
+            dashboardEvents.close();
+            dashboardData.close();
             clientPool.shutdown();
             try {
                 if (!clientPool.awaitTermination(10, TimeUnit.SECONDS)) {

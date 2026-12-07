@@ -382,6 +382,10 @@ public class ClientHandler implements Runnable {
                 String size = f.length > 3 ? f[3] : "0";
                 String transferId = f.length > 4 ? f[4] : "";
                 String hash = f.length > 5 ? f[5] : "";
+                // D1: keep name + size for the dashboard (record starts on accept).
+                if (transfers != null) {
+                    transfers.offered(transferId, filename, size);
+                }
                 eventBus.publish(new ChatEvent(
                         new Message(MessageType.FILE_REQUEST, username, targetUser,
                                 filename + "|" + size + "|" + transferId + "|" + hash)
