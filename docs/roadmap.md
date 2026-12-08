@@ -9,7 +9,15 @@
 
 ```mermaid
 flowchart LR
-  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ✅] --> B4[B4 bots StatefulSet ⏳] --> D23[D2–D3 health + controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app 💡]
+  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ✅] --> B4[B4 bots StatefulSet ⏳] --> D23[D2–D3 health + controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app 💡] --> S[Phase S<br/>security 💡]
+  E[⚡ Early: SSH tunnel<br/>+ close admin ports] -.-> B4
+  L[⚡ D3 needs login<br/>or tunnel-only] -.-> D23
+
+  style D1 fill:#27ae60,color:#fff
+  style B4 fill:#8e44ad,color:#fff
+  style S fill:#c0392b,color:#fff
+  style E fill:#e67e22,color:#fff
+  style L fill:#e67e22,color:#fff
 ```
 
 | # | Phase | Goal | Status | Details |
@@ -21,11 +29,13 @@ flowchart LR
 | 5 | Dashboard | Live control plane: peers, mesh, transfers, health, safe controls, chat | 🔄 D1 ✅ (PR #7) · D2–D4 later | `docs/Dashboard and User App Design/control-plane-and-user-app.md` |
 | 6 | CI/CD | Build + test on every push | 💡 | `docs/future-plans/CI-CD_plan.md` |
 | 7 | Phase U | User app: local peer-app + browser screen, direct transfers with proof | 💡 designed | `docs/Dashboard and User App Design/control-plane-and-user-app.md` |
+| 8 | Phase S | Security for both sides: admin (tunnel, admin keys, RBAC) and users (name = key, PIN, device keys, revoke) | 💡 planned (2 early items) | `docs/future-plans/security-plan.md` |
 
 **Order:** dashboard steps are built as soon as their data exists:
-D1 ✅ → **B4** → D2–D3 → B5 → D4 → CI/CD → Phase U.
+D1 ✅ → **B4** → D2–D3 → B5 → D4 → CI/CD → Phase U → Phase S (security).
+Two security items can't wait: the SSH tunnel for admin pages (next EC2 session) and a login before D3 controls exist.
 
-**Focus rule:** until CI/CD is done, only Phase B, Dashboard and CI/CD. Everything else is parked (see the end of this file).
+**Focus rule:** until CI/CD is done, only Phase B, Dashboard and CI/CD (plus the two early security items). Everything else is parked (see the end of this file).
 
 ---
 
@@ -76,6 +86,7 @@ Details: `docs/future-plans/File-transfer-improvement-plan.md` → Phase B · Co
 - [x] **B3d** cleanup after the B3c tests (PR #6): peer-app connect timeout 1 s → 10 s (first-try failures), quick-retry counter resets on progress, `OFFER_DROPPED` with file name; JOIN/LEFT printed first, neutral sender "left · still sharing" / "is back", 🔒 locked message + `/status`; trim input, unknown `/…` commands, `/help`; peer-app startup watchdog (exit 4); reconnect gives up after 10 min (exit 5); server lost: latest % before retrying/waiting, outbox for final events + re-announce + "in sync" line, server waits 3 min before its first sweep; mesh: users being waited for faded "(offline)", "already had it", "mesh offline" view. [Notes](fixes/PhaseB3d-cleanup.md)
 - [x] B3c + B3d tests on EC2 (2 server pods, images `:b3d`): first try, input, sender drop + resume (84 %), receiver drop + resume (71 %), file changed, server scaled to 0 during 1 GB, reconnect give-up, E1, Case 4 hash → **pass**. Not run: start grace with the server down > 2 min (T6b), B3c Case 1, E2
 - [ ] **B4** tests + bots as StatefulSet with volumes and seeds; kill / restart / logout cases (`!logout`, `!login`); resume while both receive slots are busy; 20-bot scale test (also closes the Mesh v2 tests). Logout design (one StatefulSet per bot vs reverse order, logout = scale down) decided at the start of B4
+- [ ] *(optional with B4)* bot commands only via server-checked `ADMIN_CMD` (security hole S1: today any user can trigger `!send` / `!chat`); B4 rewrites the bot commands anyway
 - [ ] **B5** remove META3 + one "Phase B code changes" doc
 
 ## 5. Dashboard 🔄
@@ -86,7 +97,7 @@ Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app
 - [ ] **Redis persistence** (volume + `appendonly yes`): history is lost when EC2 stops (with D2)
 - [ ] Many live transfers + history at scale: group by pair, live list, history table, per-transfer stage bar, storage tiers → `docs/future-plans/Dashboard-scale-and-history.md`
 - [ ] **D2** P2P health + server health (+ Grafana link)
-- [ ] **D3** (after B4) controls: log bots out/in, scale (RBAC, least privilege), test transfer with file name + size (random content, "same file again" option), admin chat with bots
+- [ ] **D3** (after B4) controls: log bots out/in, scale (RBAC, least privilege), test transfer with file name + size (random content, "same file again" option), admin chat with bots. ⚡ **Ships with a login or tunnel-only access** (no public controls) + audit log
 - [ ] **D4** polish: phone width, dark mode, empty states, errors
 - [ ] Extras (D2–D4): transfer timeline, relay → direct switches, slots/queue per peer, EC2 uptime timer, running image/commit, pod resources, chaos buttons
 - [ ] Optional view: 3D mesh → `docs/future-plans/Mesh-3D-view-plan.md`
@@ -111,6 +122,19 @@ Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app
 - [ ] **U5** desktop app (Tauri)
 - [ ] Duplicate / changed-file check before accept → `docs/ideas/duplicate-file-check.md` (could move to B4)
 
+## 8. Phase S: security 💡
+
+After Phase U, except the early items. Plan (with diagrams): `docs/future-plans/security-plan.md` · Holes found: `docs/problems/security-holes-dec2026.md`
+
+- [ ] ⚡ **Early, next EC2 session:** admin pages only via SSH tunnel; close 8080 / 30001 / 30090 in the security group (S3)
+- [ ] ⚡ **Early, with D3:** controls only behind a login or tunnel-only access
+- [ ] Bot commands only via server-checked `ADMIN_CMD` (S1), unless done in B4
+- [ ] Admin = a key on a server list; names locked to keys; new-device alert (S2)
+- [ ] TLS on signaling :30000 (S4) · per-user rate limits (S6)
+- [ ] Redis password · AWS Session Manager (close port 22) · 2FA + least-scope tokens checked
+- [ ] User keys: PIN / OS keychain, recovery code, device keys, revoke a stolen device + "device changed" warning, wipe on reconnect (S5)
+- [ ] Later: hardware-bound keys (TPM / Secure Enclave)
+
 ---
 
 ## Running costs (AWS)
@@ -124,6 +148,8 @@ Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app
 
 ## Testing tips
 
+- **Open the dashboard safely:** `ssh -i <key>.pem -N -L 8080:localhost:8080 -L 30001:<PRIVATE-IP>:30001 -L 30090:<PRIVATE-IP>:30090 ubuntu@<IP>`, then `http://localhost:8080/dashboard.html` (EC2's private IP stays the same across restarts)
+- **F6 test without waiting 5 min:** `kubectl set env deployment/signaling-server BOTH_OFFLINE_GRACE_SECS=60`; afterwards `BOTH_OFFLINE_GRACE_SECS-` to go back to 300
 - **Pick the server pod for a client** (cross-pod tests): one SSH tunnel that also runs the port-forwards, then clients connect to `localhost 5001` / `5002`:
   `ssh -i <key>.pem -o ServerAliveInterval=30 -L 5001:localhost:5001 -L 5002:localhost:5002 ubuntu@<IP> "export KUBECONFIG=\$HOME/.kube/config; kubectl port-forward pod/<pod-a> 5001:5000 & kubectl port-forward pod/<pod-b> 5002:5000 & wait"`
 - **Which pod a client is on:** `kubectl logs --timestamps <pod> | grep -E "SESSION\] (start|end)"` (current = a start without an end)
@@ -158,29 +184,23 @@ Not touched until Phase B, Dashboard and CI/CD are done.
 | Elastic IP for EC2 (less needed now: bots use the Service name) | — |
 | EC2 IPv6 address (free, stays the same after stop/start; needs socat for NodePorts + WSL mirrored mode) | — |
 | Read iroh-blobs error codes (permission / limit) instead of the Downloader's "Unable to download" | — |
-| First try sometimes fails once ("Unable to download"), retry 1/3 succeeds — seen 1 in 3 on EC2 after the 10 s timeout fix; logs show relay ping timeouts / home-relay changes. Idea: pass the sender's relay URL as a hint for the **first** fetch only (relay URLs change, so never for resumes) | `fixes/PhaseB3d-cleanup.md` |
+| First try sometimes fails once ("Unable to download"), retry 1/3 succeeds — seen 1 in 3 on EC2 after the 10 s timeout fix, and again in the D1 tests; logs show relay ping timeouts / home-relay changes. Idea: pass the sender's relay URL as a hint for the **first** fetch only (relay URLs change, so never for resumes) | `fixes/PhaseB3d-cleanup.md` · `fixes/PhaseD1-dashboard.md` |
 | Start grace not live-tested (server down > 2 min while a transfer waits) — T6b | `fixes/PhaseB3d-cleanup.md` |
 | B3c tests still open: Case 1, E2 | `fixes/PhaseB3c-restart-sync-plan.md` |
 | Command list reprinted on every reconnect (B3d leftover) | — |
-| `k8s-server.yaml` up to date with the cluster (image, `imagePullPolicy: Always`) (B3d leftover) | — |
 | Mesh % when the receiver is killed is up to 3 s behind (a dying process can't report); corrected on resume | `fixes/PhaseB3d-cleanup.md` |
 | Reconnect give-up can overshoot by one backoff wait (≤ 30 s) | — |
 | Auto-relaunch peer-app (+ hints) if it fails at startup or crashes mid-session | — |
 | Server ACK for the client's outbox ("in sync" today means "everything was sent") | — |
 | Skip peer-app's quick retries when the server says the sender left (needs a "stop retrying, keep data" command) | — |
 | Max files a sender serves at once (today unlimited) | — |
+| D1 leftovers: clients see their own "joined" line; early "resumed" when only the receiver is back | `fixes/PhaseD1-dashboard.md` → 9 |
 
 Done side track: why bots use the relay (same public IP, no hairpin NAT) → explained in `finding-vs-reaching-peers.md`.
 
 **Next project after Aperture:** Island mode, a region that loses internet works as its own local network (kept in the `decentralization` repo).
 
 ---
-
-## How to use this file
-
-- Start each session here: pick the first unchecked item.
-- New idea → add it to **Parked** with details in its own doc (unless it belongs to the current phase).
-- Finished → tick it, update the status icon, link the evidence.
 
 ## How to use this file
 
