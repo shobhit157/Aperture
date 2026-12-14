@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart LR
-  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ✅] --> B4[B4 bots StatefulSet ⏳] --> D23[D2–D3 health + controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app 💡] --> S[Phase S<br/>security 💡]
+  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ✅] --> B4[B4a–c bots<br/>act like users ⏳] --> D23[D2–D3 health-first<br/>+ controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app + my mesh 💡] --> S[Phase S<br/>security 💡]
   E[⚡ Early: SSH tunnel<br/>+ close admin ports] -.-> B4
   L[⚡ D3 needs login<br/>or tunnel-only] -.-> D23
 
@@ -24,15 +24,15 @@ flowchart LR
 |---|---|---|---|---|
 | 1 | Chat reconnect | Sessions survive drops; newest login wins; no zombies | ✅ | `docs/fixes/chat-reconnect/` |
 | 2 | Phase A | File transfer is correct and honest about failures | ✅ PR #2 | `docs/future-plans/File-transfer-improvement-plan.md` |
-| 3 | Mesh v2 | Transfer state in Redis, one event type per transfer ID, send/receive limits per client | ✅ PR #2 (scale tests in B4) | `docs/fixes/mesh-v2.md` |
-| 4 | **Phase B** | iroh-blobs: verified chunks, resume, receiver fetches | 🔄 B0, B1, B2, B3 done (PR #5, PR #6) · D1 done (PR #7) · **B4 next**, then B5 | `File-transfer-improvement-plan.md` → Phase B |
-| 5 | Dashboard | Live control plane: peers, mesh, transfers, health, safe controls, chat | 🔄 D1 ✅ (PR #7) · D2–D4 later | `docs/Dashboard and User App Design/control-plane-and-user-app.md` |
+| 3 | Mesh v2 | Transfer state in Redis, one event type per transfer ID, send/receive limits per client | ✅ PR #2 (scale tests in B4c) | `docs/fixes/mesh-v2.md` |
+| 4 | **Phase B** | iroh-blobs: verified chunks, resume, receiver fetches | 🔄 B0–B3 done (PR #5, PR #6) · D1 done (PR #7) · **B4a next**, then B4b, B4c, B4d, B5 | `File-transfer-improvement-plan.md` → Phase B |
+| 5 | Dashboard | Health-first control plane: key numbers, what changed, needs attention, transfer cards, safe controls, chat | 🔄 D1 ✅ (PR #7) · D2–D4 later | `docs/Dashboard and User App Design/control-plane-and-user-app.md` · [decision 007](decisions/007-mesh-for-users-health-for-admin.md) |
 | 6 | CI/CD | Build + test on every push | 💡 | `docs/future-plans/CI-CD_plan.md` |
-| 7 | Phase U | User app: local peer-app + browser screen, direct transfers with proof | 💡 designed | `docs/Dashboard and User App Design/control-plane-and-user-app.md` |
+| 7 | Phase U | User app: local peer-app + browser screen, **my mesh**, direct transfers with proof | 💡 designed | `docs/Dashboard and User App Design/control-plane-and-user-app.md` · [decision 007](decisions/007-mesh-for-users-health-for-admin.md) |
 | 8 | Phase S | Security for both sides: admin (tunnel, admin keys, RBAC) and users (name = key, PIN, device keys, revoke) | 💡 planned (2 early items) | `docs/future-plans/security-plan.md` |
 
 **Order:** dashboard steps are built as soon as their data exists:
-D1 ✅ → **B4** → D2–D3 → B5 → D4 → CI/CD → Phase U → Phase S (security).
+D1 ✅ → **B4a → B4b → B4c** → D2–D3 → B4d → B5 → D4 → CI/CD → Phase U → Phase S (security).
 Two security items can't wait: the SSH tunnel for admin pages (next EC2 session) and a login before D3 controls exist.
 
 **Focus rule:** until CI/CD is done, only Phase B, Dashboard and CI/CD (plus the two early security items). Everything else is parked (see the end of this file).
@@ -66,7 +66,7 @@ Details: `docs/fixes/mesh-v2.md`
 - [x] Grafana counts each transfer once (only when it becomes final)
 - [x] Client limits: at most 1 sending + 1 receiving; extras wait in a queue (B3a: now `MAX_SENDS` / `MAX_RECEIVES`, default 2 + 2)
 - [x] S6: old v1 mesh path removed
-- [ ] Pending tests → done in **B4**: two files to the same peer, admin → bot, delete bot mid-transfer, 3 server pods, 20 bots `!send all all`, delete a server pod
+- [ ] Pending tests → done in **B4c**: two files to the same peer, admin → bot, delete bot mid-transfer, 3 server pods, 20 bots `!send all all`, delete a server pod
 
 ## 4. Phase B: iroh-blobs 🔄
 
@@ -85,22 +85,32 @@ Details: `docs/future-plans/File-transfer-improvement-plan.md` → Phase B · Co
 - [x] **B3c** restart sync: peer-app reports what it restored (`RESTORED_OFFER` / `RESTORED_FETCH` / `RESTORED`) and waits for Java; server sends `MY_TRANSFER` … `MY_TRANSFERS_END` on login; client compares both lists once → resume / delete (`cancel`, `unshare`) / report failed (`TRANSFER_END failed`); only transfers Java doesn't know are compared (E1); a receiver who leaves is waited for until `created_at` + TTL; mesh "waiting for sender / receiver" (PR #6). [Findings](problems/Before-PhaseB3c-restart-sync-findings.md) · [Plan + results](fixes/PhaseB3c-restart-sync-plan.md)
 - [x] **B3d** cleanup after the B3c tests (PR #6): peer-app connect timeout 1 s → 10 s (first-try failures), quick-retry counter resets on progress, `OFFER_DROPPED` with file name; JOIN/LEFT printed first, neutral sender "left · still sharing" / "is back", 🔒 locked message + `/status`; trim input, unknown `/…` commands, `/help`; peer-app startup watchdog (exit 4); reconnect gives up after 10 min (exit 5); server lost: latest % before retrying/waiting, outbox for final events + re-announce + "in sync" line, server waits 3 min before its first sweep; mesh: users being waited for faded "(offline)", "already had it", "mesh offline" view. [Notes](fixes/PhaseB3d-cleanup.md)
 - [x] B3c + B3d tests on EC2 (2 server pods, images `:b3d`): first try, input, sender drop + resume (84 %), receiver drop + resume (71 %), file changed, server scaled to 0 during 1 GB, reconnect give-up, E1, Case 4 hash → **pass**. Not run: start grace with the server down > 2 min (T6b), B3c Case 1, E2
-- [ ] **B4** tests + bots as StatefulSet with volumes and seeds; kill / restart / logout cases (`!logout`, `!login`); resume while both receive slots are busy; 20-bot scale test (also closes the Mesh v2 tests). Logout design (one StatefulSet per bot vs reverse order, logout = scale down) decided at the start of B4
-- [ ] *(optional with B4)* bot commands only via server-checked `ADMIN_CMD` (security hole S1: today any user can trigger `!send` / `!chat`); B4 rewrites the bot commands anyway
+
+**B4: bots that act like real users.** Goal: find weak spots. Bots stop mid-transfer (close the app, crash, stay away) and come back as the **same person** to finish.
+Design: **one small StatefulSet per bot** (replicas 0 or 1) from one template, so any bot can be stopped and started on its own; nothing runs idle.
+
+- [ ] **B4a** bots + tests with 4 bots:
+  - Part 0: read the current bot setup; check EC2 disk + RAM (sets disk size and memory limit per bot)
+  - Part 1: `k8s/bots/bot-template.yaml` (volume per bot at `/data`: key file, `offers.json` / `fetches.json`, chunks, received files; memory limit; name from the template) + Secret `bot-seeds` (**bot-0 and bot-1 get no seed** → real key file, like a user) + shared headless Service + `tools/bots.sh` (`create N`, `up`, `down` = closed the app, `crash` = power cut, `delete [--purge]`, `list`); old bot Deployment removed
+  - Part 2: clean stop on SIGTERM (client → peer-app shutdown, 15 s grace) = "closed the app"
+  - Tests: basic · sender `down` mid 1 GB → `up` → resume · same for receiver · `crash` → resume · away too long (TTL 120 s) → expires cleanly · both leave (grace 60 s) → "both peers left" · key-file bot down/up → same key fingerprint · resume while both receive slots are busy · delete a server pod during sends
+- [ ] **B4b** fix what B4a found (unknown until we test; that's the point)
+- [ ] **B4c** 20-bot scale test: `!send all all` + dashboard open; RAM and disk OK; mesh correct (also closes the Mesh v2 tests)
+- [ ] **B4d** `/logout` (after D2–D3): user command cancels transfers, deletes partial chunks, sends **LOGOUT** (server fails transfers "logged out" at once, removes presence), exit code 6; `bots.sh logout` = marker file `/data/LOGOUT` + scale to 0
 - [ ] **B5** remove META3 + one "Phase B code changes" doc
 
 ## 5. Dashboard 🔄
 
-Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app.md`
+Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app.md` · Scale ideas: `docs/future-plans/Dashboard-scale-and-history.md` · **Health-first, mesh for users:** [decision 007](decisions/007-mesh-for-users-health-for-admin.md)
 
 - [x] **D1** page + WebSocket: KPIs, peers (online / waiting / offline), live mesh (online peers + live transfers only), transfers (needs attention · waiting for a peer · notable finished), events, chat, today by hour; history counters in Redis (Lua); fixes F1–F6 incl. "both peers left" after 5 min; tested on EC2 with 2 pods (PR #7). [Notes](fixes/PhaseD1-dashboard.md) · [Problems](problems/Phase_D1_Dashboard_Problems_30nov2026.md)
+- [ ] **D2 health-first home** (tabs Home · Transfers): key numbers with targets and ↑/↓ vs 10 min ago (hole-punch %, relay %, transfer success, time to connect, RTT), "what changed" (last 10 min), needs attention (with the rule that flagged each), important events, charts with deploy markers, server health (pods, Redis, CPU/memory, + Grafana link). The ring mesh stays as a small **lab view** for the bots
+- [ ] **D2 transfer cards + live speed:** peer-app reports speed (smoothed ~3 s) + time left; both users see `file → name  45% · 12.3 MB/s · relay · about 0:21 left` (every 2 s max, and in `/status`); one horizontal card per transfer (from → to, file, progress, MB/s, time left, path), grouped live / waiting / needs attention / finished 24 h; click to open: stage bar, timeline, 60 s speed graph, bytes direct vs relay, hash, resumes, reason (detail loaded on click). Server: `speed` / `eta` in the transfer hash, capped speed list (60 samples), event list per transfer; finished records kept 24 h (today 30 s)
+- [ ] **D2 connection events:** peer-app reports per connection (opened, path changed, broke, closed, RTT sample); Redis `conn:<A>:<B>`; mesh lines = connections, not transfers
 - [ ] **Redis persistence** (volume + `appendonly yes`): history is lost when EC2 stops (with D2)
-- [ ] Many live transfers + history at scale: group by pair, live list, history table, per-transfer stage bar, storage tiers → `docs/future-plans/Dashboard-scale-and-history.md`
-- [ ] **D2** P2P health + server health (+ Grafana link)
-- [ ] **D3** (after B4) controls: log bots out/in, scale (RBAC, least privilege), test transfer with file name + size (random content, "same file again" option), admin chat with bots. ⚡ **Ships with a login or tunnel-only access** (no public controls) + audit log
-- [ ] **D4** polish: phone width, dark mode, empty states, errors
-- [ ] Extras (D2–D4): transfer timeline, relay → direct switches, slots/queue per peer, EC2 uptime timer, running image/commit, pod resources, chaos buttons
-- [ ] Optional view: 3D mesh → `docs/future-plans/Mesh-3D-view-plan.md`
+- [ ] **D3** (after B4) controls: log bots out/in, scale (RBAC, least privilege), test transfer with file name + size (random content, "same file again" option), admin chat with bots, **chaos tests** (crash a bot, cut a server pod, block hole punching, bring bots back). ⚡ **Ships with a login or tunnel-only access** (no public controls) + audit log
+- [ ] **D4** polish: dark "control room" theme, phone width, empty states, errors; extras: **time travel** (rewind the last hour), hole-punch replay per connection, EC2 uptime + cost meter, running image/commit, slots/queue per peer
+- [ ] Optional view: 3D mesh (learning / showcase only) → `docs/future-plans/Mesh-3D-view-plan.md`
 - [ ] Optional view: Kademlia ID space (simulated) → `docs/future-plans/Kademlia-DHT-id-space-mesh.md`
 
 ## 6. CI/CD 💡
@@ -113,14 +123,14 @@ Details: `docs/future-plans/CI-CD_plan.md`
 
 ## 7. Phase U: user app 💡
 
-Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app.md`
+Design + mockups: `docs/Dashboard and User App Design/control-plane-and-user-app.md` · [decision 007](decisions/007-mesh-for-users-health-for-admin.md)
 
-- [ ] **U1** web server inside peer-app (`localhost` only) + page: login, online list, chat, send/receive
-- [ ] **U2** "Where your file goes" mesh per user
+- [ ] **U1** web server inside peer-app (`localhost` only) + page: login, online list, chat, send/receive with live speed
+- [ ] **U2** "My mesh": my connections only (direct vs relay, live speed, flowing dots), hole-punch replay, "where your file goes"
 - [ ] **U3** proof card (+ bytes per path, server byte count)
 - [ ] **U4** "Check it yourself" panel
 - [ ] **U5** desktop app (Tauri)
-- [ ] Duplicate / changed-file check before accept → `docs/ideas/duplicate-file-check.md` (could move to B4)
+- [ ] Duplicate / changed-file check before accept → `docs/ideas/duplicate-file-check.md`
 
 ## 8. Phase S: security 💡
 
@@ -128,7 +138,7 @@ After Phase U, except the early items. Plan (with diagrams): `docs/future-plans/
 
 - [ ] ⚡ **Early, next EC2 session:** admin pages only via SSH tunnel; close 8080 / 30001 / 30090 in the security group (S3)
 - [ ] ⚡ **Early, with D3:** controls only behind a login or tunnel-only access
-- [ ] Bot commands only via server-checked `ADMIN_CMD` (S1), unless done in B4
+- [ ] Bot commands only via server-checked `ADMIN_CMD` (S1: today any user can trigger `!send` / `!chat`)
 - [ ] Admin = a key on a server list; names locked to keys; new-device alert (S2)
 - [ ] TLS on signaling :30000 (S4) · per-user rate limits (S6)
 - [ ] Redis password · AWS Session Manager (close port 22) · 2FA + least-scope tokens checked
@@ -142,7 +152,7 @@ After Phase U, except the early items. Plan (with diagrams): `docs/future-plans/
 - Account on the **paid plan** since 2026-10-10 (Free Plan ended); credits **~$101 left, valid until 2027-04-12**.
 - Main cost: EC2 `m7i-flex.large` (~$0.10 per running hour) + disk + public IPv4. **Stop the clients first, then stop the instance after every session.**
 - Budgets: `monthly-safety-budget` ($5, real charges) and `credit-burn` ($30, usage before credits).
-- EC2 gets a **new public IP after every start**: update admin's server IP and the mesh URL. Bots use the Service name, so they don't care.
+- EC2 gets a **new public IP after every start**: update admin's server IP. Bots use the Service name, so they don't care.
 
 ---
 
@@ -161,7 +171,7 @@ After Phase U, except the early items. Plan (with diagrams): `docs/future-plans/
 - **Finished transfer records** stay in Redis only 30 s: check them right away, or use the mesh log
 - **ISP IPv4 down (IPv6 still works):** Cloudflare WARP gives IPv4 back through IPv6
 
-**Client exit codes:** `3` username taken by another session · `4` peer-app never got ready (60 s) · `5` server unreachable too long (default 10 min)
+**Client exit codes:** `3` username taken by another session · `4` peer-app never got ready (60 s) · `5` server unreachable too long (default 10 min) · `6` logged out (planned, B4d)
 
 ---
 
@@ -173,10 +183,12 @@ Not touched until Phase B, Dashboard and CI/CD are done.
 |---|---|
 | Phase C: limits, richer metrics, iroh-gossip experiment | `File-transfer-improvement-plan.md` → Phase C |
 | Phase D: iroh-docs shared incident log | `File-transfer-improvement-plan.md` → Phase D |
+| **Observability at scale** (20,000+ users): key numbers with targets + alerts, slices (pod, NAT type, app version, region), "what's different about the bad ones", metrics without user IDs, full detail for failures + 1% sample, single-user lookup, connection matrix / group flow instead of a mesh | `docs/future-plans/Dashboard-scale-and-history.md` · [decision 007](decisions/007-mesh-for-users-health-for-admin.md) |
 | Swarm distribution (server as tracker first, iroh-docs later) | `docs/future-plans/swarm-distribution-plan.md` |
 | Own DHT (Kademlia) | `docs/future-plans/dht-future-plan.md` |
 | Self-hosted relay | `docs/future-plans/self-hosted-relay-plan.md` |
 | Chat session resumption | `docs/future-plans/Chat-reconnect/Chat-Session-resumption-plan.md` |
+| Offline transfer (same Wi‑Fi / hotspot, no internet) + Horizon ideas | `docs/future-plans/` (offline transfer notes) |
 | Light bots (peer-app only) + simulated regions (`tc netem`, NAT namespaces) for 200-bot tests | — |
 | Multi-region bots on free/cheap VMs (Oracle Always Free is ARM: needs arm64 images) | — |
 | Laptop ↔ EC2 peer test (real hole punching) | — |
