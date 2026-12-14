@@ -127,7 +127,12 @@ public class Client {
 
         String username;
         if (botMode) {
-            username = System.getenv().getOrDefault("HOSTNAME", "bot-" + (System.currentTimeMillis() % 100000));
+            // B4: StatefulSet pods are named bot-3-0; BOT_NAME keeps the login name
+            // stable (bot-3), which matters because the seed key = seed + username.
+            String botName = System.getenv("BOT_NAME");
+            username = (botName != null && !botName.isBlank())
+                    ? botName.trim()
+                    : System.getenv().getOrDefault("HOSTNAME", "bot-" + (System.currentTimeMillis() % 100000));
             System.out.println("Bot mode. Username: " + username);
         } else {
             Scanner sc = new Scanner(System.in);
@@ -613,19 +618,29 @@ public class Client {
     }
 
     private static void ensureTestFilesExist() throws IOException {
-        int multiplier = Integer.parseInt(System.getenv().getOrDefault("BOT_FILE_SIZE_MULTIPLIER", "1"));
+        long multiplier = Math.max(1, parseLong(System.getenv().getOrDefault("BOT_FILE_SIZE_MULTIPLIER", "1")));
 
-        createIfMissing("bot_small.txt", 1024 * multiplier);
-        createIfMissing("bot_medium.bin", 1024 * 1024 * multiplier);
-        createIfMissing("bot_large.bin", 10 * 1024 * 1024 * multiplier);
+        createIfMissing("bot_small.txt", 1024L * multiplier);
+        createIfMissing("bot_medium.bin", 1024L * 1024 * multiplier);
+        createIfMissing("bot_large.bin", 10L * 1024 * 1024 * multiplier);
     }
 
-    private static void createIfMissing(String name, int size) throws IOException {
+    // B4: writes in 1 MB pieces, so a 300 MB test file needs 1 MB of memory instead
+    // of 300 MB (bots run with a small Java heap). Sizes are long (no overflow above
+    // 2 GB). A file whose size no longer matches BOT_FILE_SIZE_MULTIPLIER is remade.
+    private static void createIfMissing(String name, long size) throws IOException {
         java.io.File f = new java.io.File(name);
-        if (!f.exists()) {
-            byte[] data = new byte[size];
-            random.nextBytes(data);
-            java.nio.file.Files.write(f.toPath(), data);
+        if (f.exists() && f.length() == size) return;
+        byte[] buf = new byte[1024 * 1024];
+        try (java.io.OutputStream out = new java.io.BufferedOutputStream(
+                java.nio.file.Files.newOutputStream(f.toPath()))) {
+            long left = size;
+            while (left > 0) {
+                int n = (int) Math.min(buf.length, left);
+                random.nextBytes(buf);
+                out.write(buf, 0, n);
+                left -= n;
+            }
         }
     }
 
@@ -1261,6 +1276,17 @@ public class Client {
                 synchronized (lock) {
                     Transfer t = byId.get(kv[0]);
                     if (t != null) say("[recv] " + t.name + " <- " + t.peer + "   saved as " + saved);
+                }
+                // B4: bots can delete received files to save disk (BOT_KEEP_FILES=false).
+                // Safe here: every chunk was checked against the hash before peer-app
+                // saved the file. Only bot containers set this; the default keeps files.
+                if ("false".equalsIgnoreCase(System.getenv().getOrDefault("BOT_KEEP_FILES", "true").trim())) {
+                    try {
+                        if (java.nio.file.Files.deleteIfExists(java.nio.file.Paths.get(saved)))
+                            say("[bot] deleted " + saved + " (BOT_KEEP_FILES=false)");
+                    } catch (Exception e) {
+                        say("[bot] could not delete " + saved + ": " + e.getMessage());
+                    }
                 }
                 return true;
             }
