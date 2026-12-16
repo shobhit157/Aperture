@@ -2,7 +2,7 @@
 
 ### Send files straight to each other.
 
-When you send a file today, it usually goes up to someone's server first and then down to your friend. Aperture skips that. A small server only helps two computers **find each other**. After that, the file goes **directly** from one to the other.
+When you send a file today, it usually goes up to someone's server first and then down to your friend. Aperture skips that. A small server only helps two computers **find each other**. After that, the file goes **directly** from one to the other **whenever the two networks allow it**. When they don't (some home routers, office firewalls, mobile networks), it goes through a **relay** instead: still encrypted, just slower.
 
 ```mermaid
 flowchart LR
@@ -13,8 +13,8 @@ flowchart LR
 
     A -- "① I want to send B a file" --> S
     S -- "② here's how to reach A" --> B
-    A == "③ file goes directly ✅" ==> B
-    A -. "④ only if direct fails" .-> R
+    A == "③ file goes directly when possible ✅" ==> B
+    A -. "④ relay when direct isn't possible" .-> R
     R -. "still encrypted" .-> B
 ```
 
@@ -119,9 +119,26 @@ The mesh (in the demo above) shows every transfer as it happens.
 
 ---
 
+## Direct when possible, relay when not
+
+Two computers can only talk directly if their networks let them. Most networks do, some don't:
+
+| Situation | Path |
+|---|---|
+| At least one side is easy to reach (e.g. a server with a public address) | ✅ direct |
+| Both sides have **IPv6** | ✅ direct (IPv6 needs no address sharing, so nothing gets in the way) |
+| Both sides are behind a **strict ("symmetric") NAT** on IPv4 only, common with some home routers and ISPs | 🔁 relay |
+| A network blocks this kind of traffic completely (some offices) | 🔁 relay |
+
+The relay is a safety net, not a failure: the file is still **end-to-end encrypted** (the relay can't read it), still **checked piece by piece**, and still **resumes** after a drop. It's only slower. Aperture always tries direct first and switches automatically when a direct path appears.
+
+Tested on a real home network: IPv4 there is a strict NAT, but IPv6 works with no NAT at all. Why that matters: [IPv4 vs IPv6 for hole punching](docs/learning-notes/ipv4-vs-ipv6-hole-punching.md).
+
+---
+
 ## What you can count on
 
-- 🔒 **Private:** files are encrypted, and the file data never passes through or stays on a server
+- 🔒 **Private:** files are end-to-end encrypted. The file data never goes through Aperture's server; if a relay is needed, it only carries encrypted bytes it can't read
 - ✅ **Complete:** every piece is checked, so a broken or changed file can't arrive
 - 🔁 **Resumes:** if anything stops, it continues from the same spot (it waits up to 30 minutes for the other side)
 - 🛟 **Keeps going:** transfers already running finish even if the server goes down
@@ -136,7 +153,7 @@ Each of these was tested by breaking it on purpose: [transfer tests](docs/fixes/
 - **No accounts**, passwords or emails. Your identity is a key on **your** computer.
 - **Files never touch the server.** Received files, your history and your transfers in progress stay on your computer.
 - The server only knows **who's online right now** and **who is sending to whom**, and forgets it when you leave or the transfer ends.
-- **Chat** is passed on live and not stored.
+- **Chat** is passed on live by the server and not stored. Today the server can read chat messages; sending chat directly and end-to-end encrypted is planned.
 - **Later:** the network keeps only anonymous summaries. If it ever needs more, it will **ask you first**, and you decide ([plan](docs/future-plans/Dashboard-scale-and-history.md#5-data-ownership-and-consent-phase-u)).
 
 ---
@@ -146,7 +163,7 @@ Each of these was tested by breaking it on purpose: [transfer tests](docs/fixes/
 ```mermaid
 flowchart LR
     T["✅ Direct transfers<br/>that survive failures"] --> D1["✅ Live dashboard"]
-    D1 --> B4["🔄 Many bots<br/>at once"]
+    D1 --> B4["🔄 Bots that act<br/>like real users"]
     B4 --> D2["📊 Health +<br/>safe controls"]
     D2 --> CI["⚙️ Automatic<br/>build & deploy"]
     CI --> U["📱 User app<br/>for everyone"]
