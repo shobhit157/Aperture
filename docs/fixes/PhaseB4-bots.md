@@ -1,6 +1,6 @@
 # Phase B4: bots that act like real users
 
-> Branch `phase-b4-bots` · Started 2026-12-14 · Status: **B4a in progress** (6 of 9 tests passed) · first **cross-network direct transfer** done (2026-12-19)
+> Branch `phase-b4-bots` · Started 2026-12-14 · Status: **B4a in progress** (6 of 9 tests passed) · first **cross-network direct transfer** done (2026-12-19) · **direct path proven to be IPv6** (2026-12-19)
 
 ## Goal
 
@@ -79,8 +79,8 @@ Bot ↔ bot on the same laptop goes **direct** over Docker's local network.
 | F1 | **Home IPv4 is a symmetric NAT** (`mapping_varies_by_dest_ipv4: Some(true)`; relays see a different port each). Still true with WSL mirrored mode, so it is the **router or ISP**, not WSL/Docker. See the IPv6 sections below | finding | check the router's WAN IP: same as public IP = router, `100.64.x.x`/`10.x` = ISP carrier NAT |
 | F2 | ~17 min network freeze (`Network is unreachable`) for all bots and the WSL admin; **Windows internet was fine**, the laptop was under heavy load → WSL/Docker networking froze | environment | lighter load (see F7, F8); watch `VmmemWSL` in Task Manager |
 | F3 | `docker start` hung during the freeze | environment | restart Docker Desktop if it repeats |
-| F4 | Frequent relay ping timeouts; the home relay switches (Mumbai ↔ Europe ↔ US) | watch | parked: relay hint idea; own relay after B4c data |
-| F5 | `Ignoring connection: … authentication failed` (`router.accept`) seen on bot-3 **and on the EC2 host client** (no Docker there), so it is **not** a reused Docker IP. Transfers were not affected | check | B4b: capture the full line and find who connects with the wrong key |
+| F4 | Frequent relay ping timeouts; the home relay switches (Mumbai ↔ Europe ↔ US) | watch | parked: relay hint idea; own relay after B4c data. May be linked to F15 (bufferbloat) |
+| F5 | `Ignoring connection: … authentication failed` (`router.accept`) seen on bot-3 and on the EC2 host client. **Cause found:** n0's public relay **aps1-1** (`5.223.65.62` / `2a01:4ff:2f0:29c1::1`, port 7842). Not our peers, not our code; Iroh rejects the handshake. Transfers were not affected | **solved** | optional B4b: quieter log for this message |
 | F6 | Bot ↔ bot speed ~11–18 MB/s direct; test 1's slowness was the freeze | measured | — |
 | F7 | Speed and load likely limited by bot folders on `E:` (WSL → NTFS); the export writes the file a second time | check | B4b: compare `BOTS_DIR=~/aperture-bots`; use `BOT_FILE_SIZE_MULTIPLIER=10` |
 | F8 | Logs too noisy (DEBUG) | small fix | B4b: `RUST_LOG=info` + `--log-opt max-size=10m` in `bots.sh` |
@@ -89,7 +89,8 @@ Bot ↔ bot on the same laptop goes **direct** over Docker's local network.
 | F11 | 20 bots × 332 MB test files would not fit on EC2 | solved | B4c uses 5 bots |
 | F12 | Bot memory idle ~21–36 MB (Java heap limit 128 MB) | measured | measure during transfers |
 | F13 | The **home IPv6 prefix changes** (e.g. `…8f51:d6b5::/64` on 12-15 → `…8f53:11b9::/64` on 12-19), so the EC2 security-group rules for the home `/64` stop matching | habit | check `curl.exe -6 https://ifconfig.co` each session and update the two rules |
-| F14 | Laptop → EC2 speed ~2.4 MB/s direct (200 MB in 84 s): most likely the **home upload speed**, not Aperture | measured | compare with an EC2 → laptop transfer (download direction) |
+| F14 | Laptop → EC2 ~2.4 MB/s direct (200 MB in 84 s) ≈ **19 Mbps**. Speed test: **23 Mbps down / 15 Mbps up**. So Iroh **fills the home upload**; the limit is the link, not Aperture. Units: speed tests use **Mbps** (megabits), file tools use **MB/s** (megabytes): **MB/s × 8 = Mbps**. The limit only applies across the internet; on the same LAN it is Wi-Fi/Ethernet | measured | compare with an EC2 → laptop transfer (download direction) |
+| F15 | **Bufferbloat:** latency **10 ms idle → 200 ms loaded** (speed test) while the upload is full. Does not slow the transfer, but chat/pings lag during big sends | finding | possible fixes: SQM on the router, or cap Aperture's send rate just under the upload |
 
 Useful log tricks found on the way:
 - strip colour codes before `grep`: `sed 's/\x1b\[[0-9;]*m//g'`
@@ -144,58 +145,4 @@ Lessons:
 | EC2 client on the host (`openjdk-17-jre-headless`, jar + `peer` copied with `scp`, user `ec2peer`, server at the private IP `172.31.2.158:30000`) | ✅ logged in; dashboard showed `ec2peer joined` |
 | **Transfer admin (laptop) → ec2peer (EC2), 200 MB random file** | ✅ `path: relay` → **`path: relay -> direct`** → 25/50/75% → `saved` → **`done OK (direct)`** |
 | Dashboard | ✅ solid "direct" line admin ↔ ec2peer during the transfer; event `done (200 MB, direct, 1 min 24 s)` |
-| Speed | 200 MB / 84 s ≈ **2.4 MB/s** (see F14) |
-
-**Meaning:** hole punching **works across networks** with Aperture as it is. Iroh starts on the relay, then finds a direct path and switches.
-
-**Still to prove:** that the direct path was **IPv6** (very likely: home IPv4 is symmetric and the security group allows UDP only from the home IPv6 `/64`).
-Check during the next transfer, on EC2:
-
-```bash
-sudo ss -u -n -p | grep peer   # the other end should be the laptop's [<home-ipv6>]
-```
-
-### ⚠️ Warning seen on the EC2 client
-
-During the test, the EC2 client (`ec2peer`, peer-app on the host) printed peer-app warnings before and after the transfer:
-
-```
-WARN router.accept{me=4d8cb1a…}: iroh::protocol: Ignoring connection: accepting failed:
-  detected an error with protocol compliance that was not covered by more specific error codes:
-  authentication failed
-```
-
-(The screenshot only showed parts of the lines; the full text above is the same message seen on bot-3 on 2026-12-15.)
-
-**What it means:** something tried to open a connection to `ec2peer`, but the **TLS handshake failed**.
-In Iroh, every connection is authenticated with the peers' keys (the endpoint ID is the public key),
-so this usually means the other side expected **a different key** than `ec2peer`'s, or the handshake was broken.
-`ec2peer`'s peer-app **refused** it, which is the security working as intended.
-
-**What it did not do:** it did **not** affect the transfer. The same run went `relay → direct` and finished `done OK (direct)` with the hash checked.
-
-**What we know so far (F5):**
-- seen on **bot-3 in Docker** (2026-12-15) **and** on the **EC2 host** (no Docker), so the earlier guess "reused Docker IP" is **ruled out**
-- on EC2, inbound UDP is only allowed from the **home IPv6 `/64`** (security group), so the attempt most likely came **from the home network**: the laptop's admin peer-app or another process there
-
-**Possible causes (not confirmed):**
-1. a peer dialing an **old address** where a **different endpoint** now listens (e.g. after restarts, a stale address for a peer whose key changed or a different peer-app on the same IP:port)
-2. a **second connection attempt** (relay path and direct path racing) whose handshake fails, while the other attempt succeeds
-3. something unrelated on the home network sending UDP to that port
-
-**How to find out (B4b):**
-- capture the **full** warning lines on both sides, with timestamps, using `RUST_LOG=iroh=debug` around the moment it happens
-- compare the times with the admin's log: did admin's peer-app try a connection at the same second?
-- check which endpoint ID the admin **expected** to reach and what `ec2peer`'s ID is (`4d8cb1a…`)
-- see whether it happens **every** transfer or only after a restart
-
-## Next steps
-
-1. **Prove IPv6:** `ss -u -n -p | grep peer` during an admin ↔ ec2peer transfer; capture the full `authentication failed` line (F5)
-2. **IPv4 comparison:** allow UDP from the home IPv4 in the security group → laptop ↔ EC2 direct on IPv4 too? (one open side should be enough)
-3. **Other direction:** EC2 → laptop (tests the home download speed, F14, and the home router's IPv6 firewall)
-4. Check Docker + bots still work with WSL mirrored mode
-5. B4a: tests 7, 4, 5
-6. B4b: fixes F5, F7–F10
-7. B4c: 5 bots across networks (3 laptop + 2 EC2), later one bot in another region
-8. Push images `:b4` / `:latest` after B4a passes
+| Speed | 200 MB / 84 s ≈ **2.4 MB/s ≈ 19 Mbps** = the home upload limit (see F14) |
