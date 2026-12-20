@@ -2,7 +2,7 @@
 
 ### Send files straight to each other.
 
-When you send a file today, it usually goes up to someone's server first and then down to your friend. Aperture skips that. A small server only helps two computers **find each other**. After that, the file goes **directly** from one to the other.
+When you send a file today, it usually goes up to someone's server first and then down to your friend. Aperture skips that. A small server only helps two computers **find each other**. After that, the file goes **directly** from one to the other whenever the network allows it, and through an **encrypted relay** when it doesn't.
 
 ```mermaid
 flowchart LR
@@ -35,6 +35,18 @@ Aperture is a step toward the other way. It starts with direct transfers that su
 
 ---
 
+## Direct when possible, relay when not
+
+Most home internet hides computers behind a router (NAT), so two computers can't simply call each other. Aperture uses **hole punching**: both sides reach out at the same moment, so their routers let the connection through.
+
+- 🛣️ **Direct first:** a transfer starts on a relay so it can begin right away, then switches to a direct path as soon as one is found.
+- 🌐 **IPv6 helps:** IPv6 has no NAT, so hole punching usually works. Some IPv4 routers use a strict NAT that blocks it; then the transfer **stays on the relay**. It still works and is still encrypted.
+- 🚀 **Speed:** a transfer can only go as fast as the sender's **upload** allows. On the same local network it's much faster.
+
+How this was tested: [B4 notes](docs/fixes/PhaseB4-bots.md) · [why IPv4 vs IPv6 matters](docs/learning-notes/ipv4-vs-ipv6-hole-punching.md).
+
+---
+
 ## The big picture: one network, two screens
 
 Everyone uses the **same network**: the same small server to meet, and the same engine on each computer to move files. On top of it sit **two screens for two kinds of people**.
@@ -46,7 +58,7 @@ flowchart TB
         U1["💻 User 1<br/>file engine"]
         U2["💻 User 2<br/>file engine"]
         B["🤖 Test bots"]
-        U1 <== "files go direct" ==> U2
+        U1 <== "files go direct when possible" ==> U2
         U1 -. meet .- S
         U2 -. meet .- S
         B -. meet .- S
@@ -122,12 +134,13 @@ The mesh (in the demo above) shows every transfer as it happens.
 ## What you can count on
 
 - 🔒 **Private:** files are encrypted, and the file data never passes through or stays on a server
+- 🛣️ **Direct when possible:** hole punching finds a direct path; if the network blocks it, an encrypted relay carries the file instead
 - ✅ **Complete:** every piece is checked, so a broken or changed file can't arrive
 - 🔁 **Resumes:** if anything stops, it continues from the same spot (it waits up to 30 minutes for the other side)
 - 🛟 **Keeps going:** transfers already running finish even if the server goes down
 - 🧹 **Never stuck:** if **both** people leave, the transfer is cancelled after 5 minutes and cleaned up on both sides when they return
 
-Each of these was tested by breaking it on purpose: [transfer tests](docs/fixes/PhaseB3d-cleanup.md) · [dashboard tests](docs/fixes/PhaseD1-dashboard.md#7-ec2-tests-7-dec-2026).
+Each of these was tested by breaking it on purpose: [transfer tests](docs/fixes/PhaseB3d-cleanup.md) · [dashboard tests](docs/fixes/PhaseD1-dashboard.md#7-ec2-tests-7-dec-2026) · [bots that act like real users](docs/fixes/PhaseB4-bots.md).
 
 ---
 
@@ -136,7 +149,7 @@ Each of these was tested by breaking it on purpose: [transfer tests](docs/fixes/
 - **No accounts**, passwords or emails. Your identity is a key on **your** computer.
 - **Files never touch the server.** Received files, your history and your transfers in progress stay on your computer.
 - The server only knows **who's online right now** and **who is sending to whom**, and forgets it when you leave or the transfer ends.
-- **Chat** is passed on live and not stored.
+- **Chat** goes **through the server** today (not peer-to-peer yet). It is passed on live and not stored. Peer-to-peer chat is planned.
 - **Later:** the network keeps only anonymous summaries. If it ever needs more, it will **ask you first**, and you decide ([plan](docs/future-plans/Dashboard-scale-and-history.md#5-data-ownership-and-consent-phase-u)).
 
 ---
@@ -154,6 +167,7 @@ flowchart LR
 
     style T fill:#27ae60,color:#fff
     style D1 fill:#27ae60,color:#fff
+    style B4 fill:#f39c12,color:#fff
 ```
 
 👉 [Roadmap](docs/roadmap.md) · [How it's built](docs/README.md) · [Dashboard & user app design](docs/Dashboard%20and%20User%20App%20Design/control-plane-and-user-app.md)
