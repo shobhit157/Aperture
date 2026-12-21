@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart LR
-  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ✅] --> B4[B4a–c bots<br/>act like users ⏳] --> D23[D2–D3 health-first<br/>+ controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app + my mesh 💡] --> S[Phase S<br/>security 💡]
+  R[Chat reconnect ✅] --> A[Phase A<br/>honest transfers ✅] --> M[Mesh v2 ✅] --> B0[B0 identity ✅] --> B2[B2 blobs ✅] --> B3[B3 Java on blobs ✅] --> D1[D1 dashboard ✅] --> B4[B4a–c bots<br/>act like users 🔄] --> D23[D2–D3 health-first<br/>+ controls] --> B5[B5 remove META3] --> D4[D4 polish] --> CI[CI/CD 💡] --> U[Phase U<br/>user app + my mesh 💡] --> S[Phase S<br/>security 💡]
   E[⚡ Early: SSH tunnel<br/>+ close admin ports] -.-> B4
   L[⚡ D3 needs login<br/>or tunnel-only] -.-> D23
 
@@ -25,7 +25,7 @@ flowchart LR
 | 1 | Chat reconnect | Sessions survive drops; newest login wins; no zombies | ✅ | `docs/fixes/chat-reconnect/` |
 | 2 | Phase A | File transfer is correct and honest about failures | ✅ PR #2 | `docs/future-plans/File-transfer-improvement-plan.md` |
 | 3 | Mesh v2 | Transfer state in Redis, one event type per transfer ID, send/receive limits per client | ✅ PR #2 (scale tests in B4c) | `docs/fixes/mesh-v2.md` |
-| 4 | **Phase B** | iroh-blobs: verified chunks, resume, receiver fetches | 🔄 B0–B3 done (PR #5, PR #6) · D1 done (PR #7) · **B4a next**, then B4b, B4c, B4d, B5 | `File-transfer-improvement-plan.md` → Phase B |
+| 4 | **Phase B** | iroh-blobs: verified chunks, resume, receiver fetches | 🔄 B0–B3 done (PR #5, PR #6) · D1 done (PR #7) · **B4a in progress** (6 of 9 tests pass), then B4b, B4c, B4d, B5 | `File-transfer-improvement-plan.md` → Phase B · `docs/fixes/PhaseB4-bots.md` |
 | 5 | Dashboard | Health-first control plane: key numbers, what changed, needs attention, transfer cards, safe controls, chat | 🔄 D1 ✅ (PR #7) · D2–D4 later | `docs/Dashboard and User App Design/control-plane-and-user-app.md` · [decision 007](decisions/007-mesh-for-users-health-for-admin.md) |
 | 6 | CI/CD | Build + test on every push | 💡 | `docs/future-plans/CI-CD_plan.md` |
 | 7 | Phase U | User app: local peer-app + browser screen, **my mesh**, direct transfers with proof | 💡 designed | `docs/Dashboard and User App Design/control-plane-and-user-app.md` · [decision 007](decisions/007-mesh-for-users-health-for-admin.md) |
@@ -66,7 +66,7 @@ Details: `docs/fixes/mesh-v2.md`
 - [x] Grafana counts each transfer once (only when it becomes final)
 - [x] Client limits: at most 1 sending + 1 receiving; extras wait in a queue (B3a: now `MAX_SENDS` / `MAX_RECEIVES`, default 2 + 2)
 - [x] S6: old v1 mesh path removed
-- [ ] Pending tests → done in **B4c**: two files to the same peer, admin → bot, delete bot mid-transfer, 3 server pods, 20 bots `!send all all`, delete a server pod
+- [ ] Pending tests → done in **B4c**: two files to the same peer, admin → bot, delete bot mid-transfer, 3 server pods, `!send all all` with 5 bots, delete a server pod
 
 ## 4. Phase B: iroh-blobs 🔄
 
@@ -87,16 +87,18 @@ Details: `docs/future-plans/File-transfer-improvement-plan.md` → Phase B · Co
 - [x] B3c + B3d tests on EC2 (2 server pods, images `:b3d`): first try, input, sender drop + resume (84 %), receiver drop + resume (71 %), file changed, server scaled to 0 during 1 GB, reconnect give-up, E1, Case 4 hash → **pass**. Not run: start grace with the server down > 2 min (T6b), B3c Case 1, E2
 
 **B4: bots that act like real users.** Goal: find weak spots. Bots stop mid-transfer (close the app, crash, stay away) and come back as the **same person** to finish.
-Design: **one small StatefulSet per bot** (replicas 0 or 1) from one template, so any bot can be stopped and started on its own; nothing runs idle.
+Design: **plain Docker containers on the laptop**, one container + one folder per bot (`E:\aperture-bots\bot-N` → `/data`), managed by `tools/bots.sh`; bot-0/1 use a key file, bot-2/3 a seed. (The earlier StatefulSet-per-bot plan was dropped: Docker is faster to change and works the same way on future remote VMs.) Notes, results and findings: [PhaseB4-bots.md](fixes/PhaseB4-bots.md)
 
-- [ ] **B4a** bots + tests with 4 bots:
-  - Part 0: read the current bot setup; check EC2 disk + RAM (sets disk size and memory limit per bot)
-  - Part 1: `k8s/bots/bot-template.yaml` (volume per bot at `/data`: key file, `offers.json` / `fetches.json`, chunks, received files; memory limit; name from the template) + Secret `bot-seeds` (**bot-0 and bot-1 get no seed** → real key file, like a user) + shared headless Service + `tools/bots.sh` (`create N`, `up`, `down` = closed the app, `crash` = power cut, `delete [--purge]`, `list`); old bot Deployment removed
-  - Part 2: clean stop on SIGTERM (client → peer-app shutdown, 15 s grace) = "closed the app"
-  - Tests: basic · sender `down` mid 1 GB → `up` → resume · same for receiver · `crash` → resume · away too long (TTL 120 s) → expires cleanly · both leave (grace 60 s) → "both peers left" · key-file bot down/up → same key fingerprint · resume while both receive slots are busy · delete a server pod during sends
-- [ ] **B4b** fix what B4a found (unknown until we test; that's the point)
-- [ ] **B4c** 20-bot scale test: `!send all all` + dashboard open; RAM and disk OK; mesh correct (also closes the Mesh v2 tests)
-- [ ] **B4d** `/logout` (after D2–D3): user command cancels transfers, deletes partial chunks, sends **LOGOUT** (server fails transfers "logged out" at once, removes presence), exit code 6; `bots.sh logout` = marker file `/data/LOGOUT` + scale to 0
+- [ ] **B4a** bots + tests with 4 bots 🔄
+  - [x] `tools/bots.sh` (`create N`, `up`, `down` = closed the app, `crash` = power cut, `recreate`, `delete [--purge]`, `list`, `logs`, `follow`); Client.java: `BOT_NAME`, `BOT_KEEP_FILES=false`, test files in 1 MB pieces
+  - [x] clean stop on SIGTERM (exit 143 in ~5 s) = "closed the app"
+  - [x] Tests passed: key-file + seed bot down/up → same key · sender down at 64% → resume · receiver down at 82% → resume · receiver `crash` at 61% → resume · delete a server pod during a send
+  - [x] Cross-network: laptop → EC2 host client over IPv6, `relay → direct` (hole punching works across networks)
+  - [ ] Check Docker + bots with WSL mirrored mode
+  - [ ] Tests left: resume while both receive slots are busy (T7) · away too long (TTL 120 s) → expires cleanly (T4) · both leave (grace 60 s) → "both peers left" (T5)
+- [ ] **B4b** fix what B4a found: F7 (bot folders on `E:`), F8 (quiet logs + log size limit), F9 (shutdown line), F10 (print speed), optional quieter F5 log
+- [ ] **B4c** 5 bots across networks (3 laptop + 2 EC2), `!send all all` + dashboard open; RAM and disk OK; mesh correct (also closes the Mesh v2 tests); push images `:b4` / `:latest`
+- [ ] **B4d** `/logout` (after D2–D3): user command cancels transfers, deletes partial chunks, sends **LOGOUT** (server fails transfers "logged out" at once, removes presence), exit code 6; `bots.sh logout` = marker file `/data/LOGOUT` + stop the bot
 - [ ] **B5** remove META3 + one "Phase B code changes" doc
 
 ## 5. Dashboard 🔄
@@ -170,6 +172,8 @@ After Phase U, except the early items. Plan (with diagrams): `docs/future-plans/
 - **Same file twice:** only "instant" within ~1 min (blob store GC runs every 60 s); use fresh random files (`head -c 500M /dev/urandom > f.bin`) otherwise
 - **Finished transfer records** stay in Redis only 30 s: check them right away, or use the mesh log
 - **ISP IPv4 down (IPv6 still works):** Cloudflare WARP gives IPv4 back through IPv6
+- **Which path a peer uses:** look for `path::selected` in the peer-app debug log (`ss` can't show Iroh peers: one unconnected UDP socket)
+- **Home IPv6 prefix changes every few days:** check `curl.exe -6 -s https://ifconfig.co` each session and update the two EC2 security-group rules
 
 **Client exit codes:** `3` username taken by another session · `4` peer-app never got ready (60 s) · `5` server unreachable too long (default 10 min) · `6` logged out (planned, B4d)
 
@@ -190,11 +194,10 @@ Not touched until Phase B, Dashboard and CI/CD are done.
 | Chat session resumption | `docs/future-plans/Chat-reconnect/Chat-Session-resumption-plan.md` |
 | Offline transfer (same Wi‑Fi / hotspot, no internet) + Horizon ideas | `docs/future-plans/` (offline transfer notes) |
 | Light bots (peer-app only) + simulated regions (`tc netem`, NAT namespaces) for 200-bot tests | — |
+| **NAT lab (after Phase U):** Linux network namespaces + iptables to simulate easy vs symmetric NAT (`MASQUERADE` vs `--random-fully`); test relay vs direct and workarounds (UPnP/PCP, IPv6, port forward). Reusable for `tc netem` chaos tests, CI hole-punching tests and island-mode simulation | — |
+| **Exp-M1: multi-link transfer:** two internet links at once (home + phone data) to beat the home upload limit: two sender endpoints, one per link, serving the same blob; receiver downloads from both with iroh-blobs `SplitStrategy`. Iroh multipath keeps backup paths, it does not add bandwidth. **Blocked:** needs a USB or LAN cable for a second link. `SplitStrategy` code is reusable for swarm distribution | — |
 | Multi-region bots on free/cheap VMs (Oracle Always Free is ARM: needs arm64 images) | — |
-| Laptop ↔ EC2 peer test (real hole punching) | — |
-| WSL mirrored networking / `hostNetwork` experiment | `docs/learning-notes/Kademlia-DHT_routing_algorithm/finding-vs-reaching-peers.md` |
 | Elastic IP for EC2 (less needed now: bots use the Service name) | — |
-| EC2 IPv6 address (free, stays the same after stop/start; needs socat for NodePorts + WSL mirrored mode) | — |
 | Read iroh-blobs error codes (permission / limit) instead of the Downloader's "Unable to download" | — |
 | First try sometimes fails once ("Unable to download"), retry 1/3 succeeds — seen 1 in 3 on EC2 after the 10 s timeout fix, and again in the D1 tests; logs show relay ping timeouts / home-relay changes. Idea: pass the sender's relay URL as a hint for the **first** fetch only (relay URLs change, so never for resumes) | `fixes/PhaseB3d-cleanup.md` · `fixes/PhaseD1-dashboard.md` |
 | Start grace not live-tested (server down > 2 min while a transfer waits) — T6b | `fixes/PhaseB3d-cleanup.md` |
@@ -208,7 +211,9 @@ Not touched until Phase B, Dashboard and CI/CD are done.
 | Max files a sender serves at once (today unlimited) | — |
 | D1 leftovers: clients see their own "joined" line; early "resumed" when only the receiver is back | `fixes/PhaseD1-dashboard.md` → 9 |
 
-Done side track: why bots use the relay (same public IP, no hairpin NAT) → explained in `finding-vs-reaching-peers.md`.
+Done side tracks:
+- Why bots use the relay (same public IP, no hairpin NAT) → explained in `finding-vs-reaching-peers.md`.
+- ✅ Laptop ↔ EC2 peer test (real hole punching), WSL mirrored networking, EC2 IPv6 address (done in B4a, 2026-12-15 / 12-19) → `fixes/PhaseB4-bots.md` · `learning-notes/ipv4-vs-ipv6-hole-punching.md`
 
 **Next project after Aperture:** Island mode, a region that loses internet works as its own local network (kept in the `decentralization` repo).
 
