@@ -2,7 +2,7 @@
 
 ### Send files straight to each other.
 
-When you send a file today, it usually goes up to someone's server first and then down to your friend. Aperture skips that. A small server only helps two computers **find each other**. After that, the file goes **directly** from one to the other **whenever the two networks allow it**. When they don't (some home routers, office firewalls, mobile networks), it goes through an encrypted **relay** instead: still private, just slower.
+When you send a file today, it usually goes up to someone's server first and then down to your friend. Aperture skips that. A small server only helps two computers **find each other**. After that, the file goes **directly** from one to the other whenever the network allows it, and through an **encrypted relay** when it doesn't.
 
 ```mermaid
 flowchart LR
@@ -171,6 +171,13 @@ flowchart LR
 ```
 
 👉 [Roadmap](docs/roadmap.md) · [How it's built](docs/README.md) · [Dashboard & user app design](docs/Dashboard%20and%20User%20App%20Design/control-plane-and-user-app.md)
+
+---
+
+## Credits
+
+- **[Iroh](https://iroh.computer)** by [n0](https://n0.computer): Aperture is built on it. It connects peers and moves the files.
+- **[Reticulum](https://reticulum.network)** by **Mark Qvist**: inspired Aperture's plans for working without the internet. No Reticulum code is used in Aperture. More in [Reticulum and Aperture](docs/learning-notes/reticulum-and-aperture.md).
 
 ---
 
