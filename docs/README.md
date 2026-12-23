@@ -1,8 +1,8 @@
 # 📚 Aperture Docs
 
-![docs](https://img.shields.io/badge/docs-67_files-blue)
+![docs](https://img.shields.io/badge/docs-70_files-blue)
 ![phase](https://img.shields.io/badge/D1_·_Dashboard-done-brightgreen)
-![next](https://img.shields.io/badge/next-B4_·_bots_StatefulSet-purple)
+![now](https://img.shields.io/badge/now-B4a_·_bots_(Docker)-purple)
 ![data plane](https://img.shields.io/badge/data_plane-Rust_+_Iroh-b7410e)
 ![control plane](https://img.shields.io/badge/control_plane-Java_+_Redis-5382a1)
 
@@ -39,7 +39,7 @@ flowchart LR
 | 💡 `ideas/` | Ideas raised during work, waiting for a phase | ![idea](https://img.shields.io/badge/-idea-yellowgreen) |
 | 🚀 `future-plans/` | Designed, not built yet | ![planned](https://img.shields.io/badge/-planned-lightgrey) |
 | 📱 `Dashboard and User App Design/` | Dashboard (D1 done, D2–D4 later) + user app (Phase U) | ![in progress](https://img.shields.io/badge/-dashboard_in_progress-yellow) |
-| 🧪 `Experiments/` | Spikes and visual demos | ![spike](https://img.shields.io/badge/-spike-orange) |
+| 🧪 `Experiments/` | Spikes, tests and visual demos | ![spike](https://img.shields.io/badge/-spike-orange) |
 | 🎓 `learning-notes/` | Ideas behind the project | ![notes](https://img.shields.io/badge/-notes-teal) |
 
 ---
@@ -86,7 +86,7 @@ flowchart LR
 | [direct-connection-gap.md](problems/direct-connection-gap.md) | Why most transfers fell back to relay |
 | [relay-fallback.md](problems/relay-fallback.md) | How and when the relay is used |
 | [slow-transfers.md](problems/slow-transfers.md) | Slower-than-expected transfers |
-| [peer-app-authentication-failed.md](problems/peer-app-authentication-failed.md) | "authentication failed" errors in peer-app |
+| [peer-app-authentication-failed.md](problems/peer-app-authentication-failed.md) | "authentication failed" errors in peer-app · ✅ cause found in B4 (n0's aps1-1 relay, harmless): see [PhaseB4-bots.md](fixes/PhaseB4-bots.md) |
 | [transfer-state-vs-mesh-state.md](problems/transfer-state-vs-mesh-state.md) | Mesh showing something different from the real transfer |
 | [Phase_D1_Dashboard_Problems_30nov2026.md](problems/Phase_D1_Dashboard_Problems_30nov2026.md) | D1: transfers failing because the ISP blocked Iroh's DNS (Issue 1) + dashboard issues 2–10 and the 7 Dec test notes |
 
@@ -107,6 +107,7 @@ flowchart LR
 | [PhaseB3c-restart-sync-plan.md](fixes/PhaseB3c-restart-sync-plan.md) | B3c: after a restart, client, peer-app and server agree (resume / clean up / report failed) + test results |
 | [PhaseB3d-cleanup.md](fixes/PhaseB3d-cleanup.md) | B3d: first-try fix, locked state, clearer messages, startup watchdog, give-up, surviving server outages, mesh offline view + EC2 test results and known issues |
 | [PhaseD1-dashboard.md](fixes/PhaseD1-dashboard.md) | D1: live dashboard (page + WebSocket, Redis history counters), fixes F1–F6 incl. "both peers left", EC2 test results |
+| [PhaseB4-bots.md](fixes/PhaseB4-bots.md) | 🔄 B4: bots as Docker containers that act like real users (close the app, crash, come back as the same person), test results, findings F1–F15, cross-network IPv6 direct proof |
 
 ---
 
@@ -126,6 +127,7 @@ flowchart LR
 | [File-transfer-improvement-plan.md](future-plans/File-transfer-improvement-plan.md) | Phase A → Mesh v2 → Phase B (blobs) |
 | [transfer-resume-plan.md](future-plans/transfer-resume-plan.md) | Resuming interrupted transfers |
 | [swarm-distribution-plan.md](future-plans/swarm-distribution-plan.md) | One file from many peers at once |
+| `offline-transfer-plan.md` *(to write)* | Offline transfer with no internet: O1 Iroh LAN mode, O2 Reticulum bridge for messages/alerts, O3 LoRa. Based on the [Reticulum offline test](Experiments/reticulum-offline-test-2026-12-23.md) |
 
 ### 🌐 Networking
 | File | Plan |
@@ -156,14 +158,14 @@ flowchart LR
 ## 📱 Dashboard & User App Design
 
 > [!IMPORTANT]
-> 🚦 **D1 is done (PR #7), so B4 is next.** The dashboard is built in steps, mixed in with the rest of Phase B:
+> 🚦 **D1 is done (PR #7), and B4 is in progress (B4a tests).** The dashboard is built in steps, mixed in with the rest of Phase B:
 >
-> ~~B3~~ ✅ → ~~D1~~ ✅ → **B4** → **D2–D3** → B5 → **D4** → CI/CD → **Phase U** (user app)
+> ~~B3~~ ✅ → ~~D1~~ ✅ → **B4** 🔄 → **D2–D3** → B5 → **D4** → CI/CD → **Phase U** (user app)
 
 ```mermaid
 flowchart LR
     B3["✅ B3<br/>Java uses blobs"] --> D1["✅ D1<br/>Dashboard"]
-    D1 --> B4["B4"]
+    D1 --> B4["🔄 B4<br/>bots"]
     B4 --> D23["📊 D2–D3<br/>Dashboard"]
     D23 --> B5["B5"]
     B5 --> D4["📊 D4<br/>Dashboard"]
@@ -172,6 +174,7 @@ flowchart LR
 
     style B3 fill:#27ae60,color:#fff
     style D1 fill:#27ae60,color:#fff
+    style B4 fill:#f39c12,color:#fff
     style D23 fill:#8e44ad,color:#fff
     style D4 fill:#8e44ad,color:#fff
     style U fill:#2980b9,color:#fff
@@ -200,6 +203,7 @@ flowchart LR
 | File | What it is |
 |---|---|
 | [iroh-blobs-phase-b1-spike.md](Experiments/iroh-blobs-phase-b1-spike.md) | B1 spike: iroh-blobs "share, then fetch" |
+| [reticulum-offline-test-2026-12-23.md](Experiments/reticulum-offline-test-2026-12-23.md) | 📡 Reticulum / Sideband messaging with **no internet**: laptop (WSL) ↔ Android over home Wi-Fi (auto discovery) and phone hotspot (direct TCP link) |
 | `mesh-3d-focus.html` · `mesh-3d-scale.html` | 3D mesh demos (download and open in a browser) |
 | `mesh-3d-*.png` · `mesh-3d-demo.gif` | 3D mesh screenshots and demo |
 | `kademlia-*.png` | Kademlia ID ring and overlay pictures |
@@ -216,6 +220,7 @@ flowchart LR
 | [My-Learning-Path.md](learning-notes/My-Learning-Path.md) | 🧭 Why I'm building Aperture, and where I'm heading |
 | [BLAKE3-hashing.md](learning-notes/BLAKE3-hashing.md) | #️⃣ Hashing, Merkle trees, BLAKE3 |
 | [how-data-moves-and-disaster-networks.md](learning-notes/how-data-moves-and-disaster-networks.md) | 🌊 How data moves, and what happens when networks fail |
+| [ipv4-vs-ipv6-hole-punching.md](learning-notes/ipv4-vs-ipv6-hole-punching.md) | 🌐 Why home IPv4 (symmetric NAT) blocks hole punching and IPv6 doesn't |
 | [kademlia-distance-metric.md](learning-notes/Kademlia-DHT_routing_algorithm/kademlia-distance-metric.md) | 📏 Kademlia XOR distance |
 | [kademlia-routing-table.md](learning-notes/Kademlia-DHT_routing_algorithm/kademlia-routing-table.md) | 🗂️ Kademlia routing table (k-buckets) |
 | [finding-vs-reaching-peers.md](learning-notes/Kademlia-DHT_routing_algorithm/finding-vs-reaching-peers.md) | 🔎 Finding a peer vs reaching it |
@@ -235,6 +240,7 @@ flowchart LR
 > - [ ] Move `dsa-for-distributed-systems.md` into `learning-notes/`
 > - [ ] Merge the two duplicate-file docs into `ideas/duplicate-file-check.md`
 > - [ ] Delete unused mockup images in `Dashboard and User App Design/images/` (old `*_1` / plain versions)
+> - [ ] Update `problems/peer-app-authentication-failed.md` with the B4 result (n0 aps1-1 relay, harmless)
 >
 > After each rename or move, update the link in this file.
 
