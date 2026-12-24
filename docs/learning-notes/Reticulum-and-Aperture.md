@@ -104,7 +104,7 @@ Aperture's goal: **files go straight between people, survive failures, and keep 
 
 ## 3. What I tested
 
-See [Reticulum offline test (2026-12-23)](../Experiments/Offline_Transfer/Reticulum-offline-test-2026-12-23.md).
+See [Reticulum offline test (2026-12-23)](../Experiments/Offline_Tranfer/Reticulum-offline-test-2026-12-23.md).
 
 Short version: Sideband on my laptop (WSL) and Android phone exchanged messages
 - over home Wi-Fi with **automatic discovery**, and
