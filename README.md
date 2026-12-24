@@ -177,7 +177,7 @@ flowchart LR
 ## Credits
 
 - **[Iroh](https://iroh.computer)** by [n0](https://n0.computer): Aperture is built on it. It connects peers and moves the files.
-- **[Reticulum](https://reticulum.network)** by **Mark Qvist**: inspired Aperture's plans for working without the internet. No Reticulum code is used in Aperture. More in [Reticulum and Aperture](docs/learning-notes/reticulum-and-aperture.md).
+- **[Reticulum](https://reticulum.network)** by **Mark Qvist**: inspired Aperture's plans for working without the internet. No Reticulum code is used in Aperture. More in [Reticulum and Aperture](docs/learning-notes/Reticulum-and-Aperture.md).
 
 ---
 
