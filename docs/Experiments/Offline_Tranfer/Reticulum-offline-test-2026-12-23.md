@@ -1,6 +1,6 @@
 # Experiment: Reticulum / Sideband messaging without internet (2026-12-23)
 
-> Status: **messages ✅ (Wi-Fi + phone hotspot, no internet)** · file transfer ⏳ not tested yet
+> Status: **messages ✅ · files ✅ · voice ✅** over home Wi-Fi and phone hotspot (no internet) · tested 2026-12-23 and 2026-12-25
 > Goal: see whether peer-to-peer communication works with **no internet**, over different links, before designing offline mode for Aperture.
 
 ## Why
@@ -63,6 +63,28 @@ rnstatus                 # interfaces, peers, TCP clients
 
 **5. Check:** `rnstatus` → `TCPServerInterface … Clients: 1`, `Shared Instance … Serving: 1 program`. Announce on both devices, then send messages.
 
+## File tests (2026-12-25)
+
+Between the Android phone and the laptop (Sideband in WSL), same setups as R1 and R3.
+
+| # | Network | What | Sent → received |
+|---|---|---|---|
+| F-1 | Home Wi-Fi (AutoInterface) | image (screenshot) | ~2 s |
+| F-2 | Home Wi-Fi (AutoInterface) | PDF document | ~2 s |
+| F-3 | **Phone hotspot, no internet** (TCP link) | **voice message (18.40 KB)** | instant |
+| F-4 | **Phone hotspot, no internet** (TCP link) | PNG screenshot | ~5 s |
+| F-5 | **Phone hotspot, no internet** (TCP link) | image (screenshot) | ~1 s |
+
+All arrived complete. Times are rough, read from Sideband's "Sent" and "Received" timestamps.
+
+**Voice playback on the laptop** first failed with `PyOggError: The OpusFile library wasn't found` ("Playback was requested, but no audio data was loaded"). The message had arrived; WSL was only missing the Opus libraries. Fix:
+
+```bash
+sudo apt install -y libopusfile0 libopus0 libogg0
+```
+
+Then restart Sideband. (Recording voice on the laptop may also need `libopusenc0`.)
+
 ## Findings
 
 | # | Finding | Meaning for Aperture |
@@ -76,9 +98,10 @@ rnstatus                 # interfaces, peers, TCP clients
 | R-F7 | After **changing networks** (hotspot ↔ home Wi-Fi), AutoInterface showed 0 peers until restart | offline mode must handle network changes (re-scan / restart discovery) |
 | R-F8 | Messages are **delay tolerant**: queued while no path, delivered when a path appears | useful model for store-and-forward in island mode |
 | R-F9 | Licence: the original Python Reticulum has an **anti-AI clause** (since April 2025). Reticulum-rs (Rust) is MIT | check before using Reticulum code in Aperture |
+| R-F10 | Files and voice work offline too (images, PDF, voice), in seconds on Wi-Fi/hotspot. Voice playback in WSL needs the Opus system libraries (`libopusfile0`) | offline file transfer is practical on a LAN; any audio feature needs Opus libs on Linux |
 
 ## Not tested yet
-- File transfer (photo 1–3 MB) on Wi-Fi and on the hotspot; measure time
+- Large files (e.g. 50–100 MB) and how long they take
 - Home router with the internet cable unplugged (R1 without internet)
 - Someone else's hotspot (both devices as normal clients)
 - LoRa (RNode)
